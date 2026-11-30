@@ -1515,14 +1515,14 @@
   function trHojaNinox(cats, grillaRep, fechaStock) {
     const w = window.open("", "_blank"); if (!w) return;
     const tot = cats.reduce((s, c) => s + c.u, 0), n = cats.reduce((s, c) => s + c.arts.length, 0);
-    const card = g => `<div class="c"><div class="h"><b>${focoEsc(g.d)}</b><span>${fmtNum(g.u)} prendas · ${focoEsc(g.k)}</span></div>${grillaRep(g, "#E6F1FB", "#0C447C")}</div>`;
+    const card = g => `<div class="c"><div style="display:flex;gap:12px">${g.p && g.p.imagen ? `<img src="${focoEsc(g.p.imagen)}" style="width:90px;aspect-ratio:3/4;object-fit:cover;border-radius:8px;flex-shrink:0;background:#f1f1f1">` : ""}<div style="min-width:0"><div class="h"><b>${focoEsc(g.d)}</b><span>${fmtNum(g.u)} prendas · ${focoEsc(g.k)}</span></div>${grillaRep(g, "#E6F1FB", "#0C447C")}</div></div></div>`;
     w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Transferencia fábrica → local</title><style>
       body{font-family:Inter,system-ui,sans-serif;margin:0;color:#191919} .top{background:#3F2A2F;color:#fff;padding:12px 24px;font-size:13px;letter-spacing:1px;display:flex;justify-content:space-between;align-items:center}
       .top button{background:#416096;color:#fff;border:0;border-radius:40px;padding:8px 18px;font-size:14px;cursor:pointer} main{padding:16px 24px} h1{font-family:Poppins,sans-serif;margin:4px 0} .sub{color:#555;margin-bottom:12px}
       h2{font-family:Poppins,sans-serif;color:#3F2A2F;font-size:20px;border-bottom:2px solid #eee;padding-bottom:6px;margin:22px 0 10px} h2 span{color:#9B5C6B;font-size:14px;font-weight:400;margin-left:8px}
       .g{display:grid;grid-template-columns:repeat(auto-fill,minmax(400px,1fr));gap:12px} .c{border:1px solid #e3e3e3;border-radius:12px;padding:12px;break-inside:avoid} .h b{font-size:17px;display:block} .h span{color:#9B5C6B;font-size:13px}
       table{font-size:15px} th{color:#999;font-weight:400} .text-center{text-align:center} .inline-block{display:inline-block} .rounded{border-radius:6px} .pr-3{padding-right:12px} .whitespace-nowrap{white-space:nowrap} .mt-2{margin-top:8px}
-      @media print{.top button{display:none} .top{-webkit-print-color-adjust:exact;print-color-adjust:exact} span.inline-block{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
+      @media print{img{-webkit-print-color-adjust:exact;print-color-adjust:exact} .top button{display:none} .top{-webkit-print-color-adjust:exact;print-color-adjust:exact} span.inline-block{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
       </style></head><body><div class="top"><span>TRANSFERENCIA FÁBRICA → LOCAL AVELLANEDA</span><button onclick="print()">Imprimir / guardar PDF</button></div><main>
       <h1>Llevar al local</h1><div class="sub">${fmtNum(tot)} prendas · ${n} artículos · cada número = prendas a llevar · stock del local de la planilla del ${fechaStock}</div>
       ${cats.map(c => `<h2>${focoEsc(c.cat)}<span>${fmtNum(c.u)} prendas</span></h2><div class="g">${c.arts.map(card).join("")}</div>`).join("")}</main></body></html>`);
@@ -1563,7 +1563,7 @@
     if (trTab === "llevar") {
       const cats = agrupar(llevarFilas);
       h += cats.length ? `<div class="flex justify-end"><button class="pill active" id="trNinox" style="font-size:14px;padding:8px 16px">Ver para hacer la transferencia en Ninox</button></div>` : "";
-      h += cats.length ? cats.map((c, i) => catBox(c, c.arts.map(g => `<div class="flex gap-3 px-4 py-3 ${g.p ? "cursor-pointer hover:bg-slate-50" : ""}" ${g.p ? `data-prodopen="${g.p.id}"` : ""}>${foto(g.p, 48)}
+      h += cats.length ? cats.map((c, i) => catBox(c, c.arts.map(g => `<div class="flex gap-3 px-4 py-3 ${g.p ? "cursor-pointer hover:bg-slate-50" : ""}" ${g.p ? `data-prodopen="${g.p.id}"` : ""}>${foto(g.p, 80)}
           <div class="min-w-0"><div class="font-semibold" style="font-size:15px">${focoEsc(g.d)} <span class="font-normal" style="color:#9B5C6B">${fmtNum(g.u)} u.</span></div>
           <div class="flex flex-wrap gap-1.5 mt-2">${g.rows.sort((a, b) => b.q - a.q).map(x => `<span class="chip" style="background:#E6F1FB;color:#0C447C;font-size:13px;padding:4px 10px" title="2 semanas: local ${x.L}, web ${x.W} · hoy: fábrica ${x.n}, Avellaneda ${x.a}">${focoEsc(x.co)} ${focoEsc(x.ta)} · ${fmtNum(x.q)}</span>`).join("")}</div></div></div>`).join(""), i === 0)).join("")
         : `<div class="card p-4 text-sm text-slate-500">Nada para llevar: el local tiene lo de sus 2 semanas o fábrica no tiene de más.</div>`;
