@@ -26,7 +26,7 @@ const crypto = require("crypto");
 // ================== AJUSTES ==================
 const META_API_VERSION = "v23.0";
 const DIAS_META = 95;            // días de pauta que se traen (alcanza para 30 + comparar y "Este mes")
-const IG_PUBLICACIONES = 40;     // últimas publicaciones de Instagram a analizar
+const IG_PUBLICACIONES = 100;    // últimas publicaciones de Instagram a analizar
 const DIAS_CLIENTAS = 400;       // historial de pedidos para armar los grupos de clientas
 
 // Grupos de clientas (días desde la última compra)
