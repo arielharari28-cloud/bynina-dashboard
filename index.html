@@ -2752,7 +2752,8 @@
       if (rev.length && v !== "hoy") dep.push({ t: "Cuentas a revisar: " + rev.map(c => c.nombre).join(", "), n: rev.length, dias: 0, url: URL_EGRESOS });
       // ---- Rangos ----
       const lunes = addD(hoy, -((new Date().getDay() + 6) % 7)), mes1 = iso(new Date(new Date().getFullYear(), new Date().getMonth(), 1));
-      const rr = { hoy: { d: hoy, h: hoy, ad: addD(hoy, -7), ah: addD(hoy, -7), nom: "vs mismo día semana pasada" }, semana: { d: lunes, h: hoy, ad: addD(lunes, -7), ah: addD(hoy, -7), nom: "vs semana pasada" }, mes: { d: mes1, h: hoy, ad: iso(new Date(new Date().getFullYear(), new Date().getMonth() - 1, 1)), ah: iso(new Date(new Date().getFullYear(), new Date().getMonth() - 1, new Date().getDate())), nom: "vs mes pasado" } }[v === "sem" ? "semana" : v];
+      const ayer = addD(hoy, -1);
+      const rr = { hoy: { d: ayer, h: ayer, ad: addD(ayer, -7), ah: addD(ayer, -7), nom: "vs mismo día semana pasada" }, semana: { d: lunes, h: hoy, ad: addD(lunes, -7), ah: addD(hoy, -7), nom: "vs semana pasada" }, mes: { d: mes1, h: hoy, ad: iso(new Date(new Date().getFullYear(), new Date().getMonth() - 1, 1)), ah: iso(new Date(new Date().getFullYear(), new Date().getMonth() - 1, new Date().getDate())), nom: "vs mes pasado" } }[v === "sem" ? "semana" : v];
 
       // PRODUCTO
       {
@@ -2782,18 +2783,18 @@
       // STOCK
       {
         const sin = al ? (al.cuenta.sin || 0) : 0, repN = al ? al.reponer.length : 0, rap = al ? al.rapidos : [];
-        const rapSin = rap.filter(x => focoStock(x.p) <= 0);
+        const rapSin = rap.filter(x => focoStock(x.p) <= 0), agot = al ? al.reponer.filter(x => x.st <= 0) : [];
         const nums = [
           { v: repN, l: "a reponer", det: al ? lista(al.reponer.map(x => filaD(esc(x.p.producto), `stock ${num(x.st)} · ${x.dias != null ? Math.round(x.dias) + " días" : "—"} · sugerido ${num(x.sug)}`))) : "" },
           { v: rap.length, l: "saliendo rápido", det: lista(rap.map(x => filaD(esc(x.p.producto), `${num(x.v7)} en 7 días · stock ${num(focoStock(x.p))}`))) },
-          { v: sin, l: "sin stock", det: `<div style="font-size:12.5px;color:#555">Productos clasificados sin stock. El detalle está en Foco → Sin stock.</div>` }];
+          { v: agot.length, l: "agotados que venden", det: lista(agot.map(x => filaD(esc(x.p.producto), `vende ${num(x.vMes)}/mes · sugerido ${num(x.sug)}`))) }];
         A.push({ k: "stock", n: "Stock", ow: "Vos, con Lib", c: rapSin.length ? ROJO : repN ? AMAR : VERDE, nums, toca: rapSin.length ? "Decidir reposición de lo que se agota" : repN ? "Revisar reposición" : "Nada", goto: "foco" });
       }
       // VENTA
       {
         const w = ventaWeb(rr.d, rr.h), wa = ventaWeb(rr.ad, rr.ah), l = v === "hoy" ? null : ventaLocal(rr.d, rr.h), la = v === "hoy" ? null : ventaLocal(rr.ad, rr.ah);
         const pw = pct(w.f, wa.f);
-        const nums = [{ v: plata(w.f), l: "web " + (v === "hoy" ? "hoy" : ""), sub: pctTxt(pw) + " " + rr.nom.replace("vs ", "vs ") }, { v: num(w.u), l: "unidades web", sub: pctTxt(pct(w.u, wa.u)) }];
+        const nums = [{ v: plata(w.f), l: v === "hoy" ? "web ayer" : "facturado web", sub: pctTxt(pw) + " " + rr.nom }, { v: num(w.u), l: "unidades web", sub: pctTxt(pct(w.u, wa.u)) }];
         if (l) nums.push({ v: l.hay ? plata(l.f) : "falta", l: "local (Ninox)", sub: l.hay ? pctTxt(pct(l.f, la.f)) : "cargar semana" });
         const c = pw == null ? GRIS : pw <= -30 ? ROJO : pw <= -10 ? AMAR : VERDE;
         A.push({ k: "venta", n: "Venta", ow: "Vos y equipo online", c, nums, toca: c === ROJO ? "Mirar qué frenó la venta" : "Nada, viene en rango", goto: "dashboard" });
@@ -2806,7 +2807,7 @@
         const prox = rsVenceProx(7);
         const nums = v === "hoy" ? [
           { v: eg.venc.n, l: "pagos vencidos", sub: eg.venc.n ? plata(eg.venc.m) : "" },
-          { v: eg.hoy.n + eg.cheq.n, l: "pagos y cheques hoy", sub: eg.hoy.m + eg.cheq.m ? plata(eg.hoy.m + eg.cheq.m) : "" },
+          { v: eg.cheq.n, l: "cheques sin marcar debitados", sub: eg.cheq.n ? plata(eg.cheq.m) + (eg.hoy.n ? " · " + eg.hoy.n + " pagos hoy" : "") : (eg.hoy.n ? eg.hoy.n + " pagos hoy" : "") },
           { v: lg.sinCargar.length, l: "entregas sin cargar", det: lista(lg.sinCargar.map(it => filaD(nomCorte(it), `${esc(it.taller || it.proveedor || "")}${parseFloat(it.precio_taller) > 0 ? "" : " · falta precio"}`))) }] : [
           { v: plata(tot), l: "deuda talleres y prov.", det: sal ? lista(deuda.map(e => filaD(esc(e.n) + (e.revisar ? ` <span style="color:${T.rosa};font-size:11px">a revisar</span>` : ""), plata(e.saldo))), 20) : "Cargando…" },
           { v: prox.length, l: "cheques 7 días", sub: prox.length ? plata(prox.reduce((s, x) => s + x.m, 0)) : "", det: lista(prox.map(x => filaD(esc(x.n), `${x.f.split("-").reverse().slice(0, 2).join("/")} · ${plata(x.m)}`))) },
