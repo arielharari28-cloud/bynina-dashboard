@@ -45,7 +45,8 @@
     <div class="text-lg font-bold text-slate-800 leading-tight">Dashboard</div>
   </div>
   <nav class="flex-1 py-4 px-2 space-y-0.5" id="sidebarNav">
-    <div class="navitem active" data-view="tablero">🧭 Tablero</div>
+    <div class="navitem active" data-view="resumen">📋 Resumen</div>
+    <div class="navitem" data-view="tablero">🧭 Tablero</div>
     <div class="navitem" data-view="foco">🔎 Foco</div>
     <div class="navitem" data-view="cyber">🔥 Cyber</div>
     <div class="text-[10px] font-semibold text-slate-400 uppercase tracking-widest px-3 pt-4 pb-1">Configuración</div>
@@ -56,7 +57,8 @@
 
 <main class="flex-1 min-w-0 p-4 md:p-6 w-full">
   <nav id="mobileNav" aria-label="Secciones">
-    <div class="navitem active" data-view="tablero">🧭 Tablero</div>
+    <div class="navitem active" data-view="resumen">📋 Resumen</div>
+    <div class="navitem" data-view="tablero">🧭 Tablero</div>
     <div class="navitem" data-view="foco">🔎 Foco</div>
     <div class="navitem" data-view="cyber">🔥 Cyber</div>
     <div class="navitem" data-view="clasificar">🏷️ Clasificar <span id="clasifBadgeM" class="chip" style="display:none;background:#dc2626;color:#fff;margin-left:4px"></span></div>
@@ -70,7 +72,11 @@
 
     <!-- ===================== DASHBOARD ===================== -->
     <!-- ===================== TABLERO (nov 2026) ===================== -->
-    <div class="view active" data-view="tablero">
+    <div class="view active" data-view="resumen">
+      <div id="resumenContenido" style="font-family:Inter,sans-serif;max-width:720px;margin:0 auto"><div style="padding:16px;color:#888;font-size:13px">Cargando…</div></div>
+    </div>
+
+    <div class="view" data-view="tablero">
       <div style="background:#3F2A2F;color:#fff;font-size:11px;letter-spacing:1px;padding:8px 14px;border-radius:12px;display:flex;justify-content:space-between;text-transform:uppercase"><span>Tablero · By Nina</span><span id="tableroFecha"></span></div>
       <style>#tableroContenido .tb-card{background:#fff;border:1px solid #eee;border-radius:16px;padding:4px 18px 16px}#tableroContenido .tb-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,440px),1fr));gap:16px;align-items:start}@media (min-width:900px){#tableroContenido{zoom:1.18}}</style>
       <div id="tableroContenido" style="font-family:Inter,sans-serif"><div style="padding:16px;color:#888;font-size:13px">Cargando…</div></div>
@@ -2659,16 +2665,202 @@
       cont.querySelectorAll("[data-tbrep]").forEach(b => b.onclick = () => { window.tbRepAgr = b.dataset.tbrep; try { localStorage.setItem("tbRepAgr", window.tbRepAgr); } catch (e) {} render(); });
       cont.querySelectorAll("[data-tbfoco]").forEach(b => b.onclick = () => { try { flFiltro = b.dataset.tbfoco; focoVista = "lista"; } catch (e) {} irAVista("foco"); try { renderFoco(); } catch (e) {} });
     }
+
+    // ================= Resumen por sector (dic 2026) =================
+    // Siete áreas (Producto, Producción, Stock, Venta, Operación, Plata, Mini Sur) con tres miradas:
+    // Hoy (alertas, 5 min), Semana (decisiones, 30 min) y Mes (rumbo). Arriba siempre "Depende de vos".
+    // Cada número se toca y abre el detalle; "Te toca" lleva a la app donde se resuelve.
+    // Solo LEE datos que ya existen. Operación (pedidos) todavía no está en Firebase: se muestra como pendiente de conectar.
+    let rsVista = "hoy", rsAbierto = null;
+    try { rsVista = localStorage.getItem("rsVista") || "hoy"; } catch (e) {}
+    const URL_DESPACHO = "https://claude.ai/artifact/63pdtX47hAVjCEBYc7UvLA";
+    const ROJO = "#E24B4A", AMAR = "#EF9F27", VERDE = "#639922", GRIS = "#B4B2A9";
+    const SECS_TALLER = ["s4", "s5", "sLT", "s6", "sFIN", "fabrica_estampado_taller", "fabrica_taller_terminacion"];
+    const FACT_ARRANQUE = "2026-09-01";
+    const esMiniSur = it => !!it && (esMini(it) || /^00/.test(String(it.code || "").trim()));
+    const nomCorte = it => `${esc(it.numero_corte || "s/n")} · ${esc(it.code || "")} ${esc(it.name || "")}`;
+    const filaD = (a, b) => `<div style="display:flex;justify-content:space-between;gap:10px;padding:7px 0;border-top:1px solid #f1f1f1;font-size:12.5px"><span style="min-width:0">${a}</span><span style="text-align:right;white-space:nowrap;color:#555">${b || ""}</span></div>`;
+    const lista = (xs, max) => xs.length ? xs.slice(0, max || 15).join("") + (xs.length > (max || 15) ? `<div style="font-size:11px;color:#888;padding-top:6px">y ${xs.length - (max || 15)} más</div>` : "") : `<div style="font-size:12.5px;color:#888;padding:6px 0">Nada para mostrar.</div>`;
+    const pct = (a, b) => b ? Math.round((a - b) / b * 100) : null;
+    const pctTxt = p => p == null ? "—" : (p >= 0 ? "+" : "") + p + "%";
+
+    function rsProduccionTaller() {
+      const hoy = iso(new Date()), sinPrecio = [], demorados = [], enTaller = [], mini = [];
+      SECS_TALLER.forEach(sid => {
+        const sec = (tbSec || {})[sid]; if (!sec) return;
+        Object.entries(sec.items || {}).forEach(([id, it]) => {
+          if (!it || it.es_complemento || !it.numero_corte) return;
+          if (esMiniSur(it)) { mini.push(it); return; }
+          enTaller.push(it);
+          const ts = it.fecha_salida_taller || it.fecha_corte_ts || it.fecha_etapa, d = ts ? Math.floor((Date.now() - ts) / 864e5) : null;
+          if (!(parseFloat(it.precio_taller) > 0) && d != null && d >= 2) sinPrecio.push({ it, d });
+          const fe = it.fecha_estimada_entrega_taller;
+          if (fe && String(fe).slice(0, 10) < hoy) demorados.push({ it, fe: String(fe).slice(0, 10), d: diasEntre(String(fe).slice(0, 10), hoy) - 1 });
+        });
+      });
+      sinPrecio.sort((a, b) => b.d - a.d); demorados.sort((a, b) => b.d - a.d);
+      return { sinPrecio, demorados, enTaller, mini };
+    }
+    function rsLogistica() {
+      const sinCargar = [], retenidos = [], miniEnt = [];
+      Object.entries(logiItems || {}).forEach(([id, it]) => {
+        if (!it || it.estado !== "cerrado") return;
+        if (esMiniSur(it)) { miniEnt.push(it); return; }
+        if (it.no_facturar || it.facturado_cta_cte) return;
+        const fc = tsIso(it.fecha_cerrado) || fechaAr(it.fecha_entregado);
+        if (!fc || fc < FACT_ARRANQUE) return;
+        if (it.egresos_retener) retenidos.push(it); else sinCargar.push(it);
+      });
+      return { sinCargar, retenidos, miniEnt };
+    }
+    // Calidad por taller (90 días): de lo que entregó, cuánto vino con detalle o falla.
+    function rsCalidad() {
+      const desde = Date.now() - 90 * 864e5, t = {};
+      Object.values(logiItems || {}).forEach(it => {
+        if (!it || it.estado !== "cerrado" || esMiniSur(it) || !(it.fecha_cerrado >= desde)) return;
+        const k = (it.taller || it.proveedor || "").trim(); if (!k) return;
+        const e = t[k] = t[k] || { ok: 0, mal: 0 };
+        Object.values(it.grilla || {}).forEach(g => { if (!g) return; e.ok += parseInt(g.ok) || 0; e.mal += (parseInt(g.detalle) || 0) + (parseInt(g.fallado) || 0); });
+      });
+      return Object.entries(t).map(([k, e]) => ({ k, tot: e.ok + e.mal, p: e.ok + e.mal ? Math.round(e.mal / (e.ok + e.mal) * 100) : 0 })).filter(x => x.tot >= 50).sort((a, b) => b.p - a.p);
+    }
+    // Saldos de cuentas corrientes (talleres y proveedores) a partir de egresos: debes (cargos) menos pagos y créditos.
+    function rsSaldos() {
+      if (!tbEgr || !tbEgr.cuentas) return null;
+      const s = {};
+      Object.entries(tbEgr.cuentas).forEach(([id, c]) => { if (c && c.activo !== false && c.llevaCC && (c.tipo === "Talleres" || c.tipo === "Proveedores")) s[id] = { n: c.nombre, tipo: c.tipo, mon: c.moneda || "ARS", saldo: 0, revisar: c.revisar || "" }; });
+      Object.values(tbEgr.cargos || {}).forEach(x => { const e = x && s[x.cuenta]; if (!e) return; e.saldo += (x.lado === "haber" ? -1 : 1) * (Number(x.monto) || 0); });
+      Object.values(tbEgr.egresos || {}).forEach(x => { const e = x && s[x.cuenta]; if (!e || x.soloAgenda) return; if ((x.moneda || "ARS") !== e.mon) return; e.saldo -= Number(x.monto) || 0; });
+      return Object.values(s).filter(e => Math.abs(e.saldo) >= 1).sort((a, b) => b.saldo - a.saldo);
+    }
+    function rsRevisar() { return Object.values((tbEgr && tbEgr.cuentas) || {}).filter(c => c && c.revisar && c.activo !== false); }
+    function rsVenceProx(dias) {
+      const out = []; if (!tbEgr) return out;
+      const hoy = iso(new Date()), hasta = addD(hoy, dias);
+      Object.values(tbEgr.egresos || {}).forEach(e => { if (!e || !e.cheque || !e.cheque.venc || e.cheque.debitado) return; const f = e.cheque.venc; if (f >= hoy && f <= hasta) out.push({ f, m: Number(e.monto) || 0, n: (e.cuenta && tbEgr.cuentas && tbEgr.cuentas[e.cuenta] && tbEgr.cuentas[e.cuenta].nombre) || e.nota || "Cheque" }); });
+      return out.sort((a, b) => a.f.localeCompare(b.f));
+    }
+
+    function rsArmar(v) {
+      const hoy = iso(new Date()), A = [];
+      const pt = rsProduccionTaller(), lg = rsLogistica(), al = alertas(), eg = egresosHoy(), sal = rsSaldos(), rev = rsRevisar();
+      const pend = pendientesAriel();
+      const cmCosto = pend.find(g => g.t === "Comercializar: confirmar costo"), cmPrecio = pend.find(g => g.t === "Comercializar: cargar precios");
+      // ---- Depende de vos ----
+      const dep = pend.map(g => ({ t: g.t, n: g.n, monto: g.monto, dias: g.dias, atr: g.atr, url: g.app === "egresos" ? URL_EGRESOS : URL_FABRICA }));
+      lg.retenidos.forEach(it => dep.push({ t: `Corte ${it.numero_corte || "s/n"} retenido (${it.taller || ""})`, n: 1, dias: 0, url: URL_EGRESOS, sub: it.egresos_retener_motivo || "" }));
+      if (rev.length && v !== "hoy") dep.push({ t: "Cuentas a revisar: " + rev.map(c => c.nombre).join(", "), n: rev.length, dias: 0, url: URL_EGRESOS });
+      // ---- Rangos ----
+      const lunes = addD(hoy, -((new Date().getDay() + 6) % 7)), mes1 = iso(new Date(new Date().getFullYear(), new Date().getMonth(), 1));
+      const rr = { hoy: { d: hoy, h: hoy, ad: addD(hoy, -7), ah: addD(hoy, -7), nom: "vs mismo día semana pasada" }, semana: { d: lunes, h: hoy, ad: addD(lunes, -7), ah: addD(hoy, -7), nom: "vs semana pasada" }, mes: { d: mes1, h: hoy, ad: iso(new Date(new Date().getFullYear(), new Date().getMonth() - 1, 1)), ah: iso(new Date(new Date().getFullYear(), new Date().getMonth() - 1, new Date().getDate())), nom: "vs mes pasado" } }[v === "sem" ? "semana" : v];
+
+      // PRODUCTO
+      {
+        const nCosto = cmCosto ? cmCosto.n : 0, nPrecio = cmPrecio ? cmPrecio.n : 0;
+        const cal = rsCalidad();
+        const nums = v === "mes" ? [
+          { v: cal.length ? cal[0].p + "%" : "—", l: cal.length ? "detalle " + cal[0].k : "calidad", det: lista(cal.map(x => filaD(esc(x.k), `${x.p}% con detalle · ${num(x.tot)} u.`))) },
+          { v: nCosto, l: "sin costo", det: `<div style="font-size:12.5px;color:#555">Cortes cerrados en los últimos 60 días sin costo confirmado. Se resuelve en Comercializar.</div>` },
+          { v: nPrecio, l: "sin precios", det: `<div style="font-size:12.5px;color:#555">Cortes sin precio de venta cargado (local, minorista o mayorista).</div>` }] : [
+          { v: nCosto, l: "sin costo", det: `<div style="font-size:12.5px;color:#555">Cortes cerrados en los últimos 60 días sin costo confirmado. Sin costo no hay margen.</div>` },
+          { v: nPrecio, l: "sin precios", det: `<div style="font-size:12.5px;color:#555">Cortes sin precio de venta cargado (local, minorista o mayorista).</div>` }];
+        A.push({ k: "producto", n: "Producto", ow: "Vos, Peque y Caro", c: nCosto + nPrecio ? AMAR : VERDE, nums, toca: nCosto + nPrecio ? "Confirmar costos y precios en Comercializar" : "Nada", url: URL_FABRICA });
+      }
+      // PRODUCCIÓN
+      {
+        const p = produccion(rr.d, rr.h), pa = produccion(rr.ad, rr.ah);
+        const nums = v === "hoy" ? [
+          { v: pt.sinPrecio.length, l: "sin precio +2 días", det: lista(pt.sinPrecio.map(x => filaD(nomCorte(x.it), `${esc(x.it.taller_corte || "sin taller")} · ${x.d} días`))) },
+          { v: pt.demorados.length, l: "entregas atrasadas", det: lista(pt.demorados.map(x => filaD(nomCorte(x.it), `${esc(x.it.taller_corte || "")} · ${x.d} días`))) },
+          { v: num(p.enTaller), l: "prendas en taller", det: lista(pt.enTaller.map(it => filaD(nomCorte(it), esc(it.taller_corte || "")))) }] : [
+          { v: num(p.cort), l: "cortadas", sub: pctTxt(pct(p.cort, pa.cort)) },
+          { v: num(p.ing), l: "ingresaron", sub: pctTxt(pct(p.ing, pa.ing)), det: lista(p.ingItems.map(x => filaD(nomCorte(x.it), `${esc(x.it.taller || x.it.proveedor || "")} · ${num(x.u)} u.`))) },
+          { v: pt.sinPrecio.length, l: "sin precio", det: lista(pt.sinPrecio.map(x => filaD(nomCorte(x.it), `${esc(x.it.taller_corte || "sin taller")} · ${x.d} días`))) }];
+        const c = pt.demorados.some(x => x.d > 7) || pt.sinPrecio.length >= 10 ? ROJO : pt.sinPrecio.length || pt.demorados.length ? AMAR : VERDE;
+        A.push({ k: "produccion", n: "Producción", ow: "Noelia y talleres", c, nums, toca: pt.demorados.length ? "Reclamar entregas atrasadas" : "Nada, lo ve Noelia", url: URL_FABRICA });
+      }
+      // STOCK
+      {
+        const sin = al ? (al.cuenta.sin || 0) : 0, repN = al ? al.reponer.length : 0, rap = al ? al.rapidos : [];
+        const rapSin = rap.filter(x => focoStock(x.p) <= 0);
+        const nums = [
+          { v: repN, l: "a reponer", det: al ? lista(al.reponer.map(x => filaD(esc(x.p.producto), `stock ${num(x.st)} · ${x.dias != null ? Math.round(x.dias) + " días" : "—"} · sugerido ${num(x.sug)}`))) : "" },
+          { v: rap.length, l: "saliendo rápido", det: lista(rap.map(x => filaD(esc(x.p.producto), `${num(x.v7)} en 7 días · stock ${num(focoStock(x.p))}`))) },
+          { v: sin, l: "sin stock", det: `<div style="font-size:12.5px;color:#555">Productos clasificados sin stock. El detalle está en Foco → Sin stock.</div>` }];
+        A.push({ k: "stock", n: "Stock", ow: "Vos, con Lib", c: rapSin.length ? ROJO : repN ? AMAR : VERDE, nums, toca: rapSin.length ? "Decidir reposición de lo que se agota" : repN ? "Revisar reposición" : "Nada", goto: "foco" });
+      }
+      // VENTA
+      {
+        const w = ventaWeb(rr.d, rr.h), wa = ventaWeb(rr.ad, rr.ah), l = v === "hoy" ? null : ventaLocal(rr.d, rr.h), la = v === "hoy" ? null : ventaLocal(rr.ad, rr.ah);
+        const pw = pct(w.f, wa.f);
+        const nums = [{ v: plata(w.f), l: "web " + (v === "hoy" ? "hoy" : ""), sub: pctTxt(pw) + " " + rr.nom.replace("vs ", "vs ") }, { v: num(w.u), l: "unidades web", sub: pctTxt(pct(w.u, wa.u)) }];
+        if (l) nums.push({ v: l.hay ? plata(l.f) : "falta", l: "local (Ninox)", sub: l.hay ? pctTxt(pct(l.f, la.f)) : "cargar semana" });
+        const c = pw == null ? GRIS : pw <= -30 ? ROJO : pw <= -10 ? AMAR : VERDE;
+        A.push({ k: "venta", n: "Venta", ow: "Vos y equipo online", c, nums, toca: c === ROJO ? "Mirar qué frenó la venta" : "Nada, viene en rango", goto: "dashboard" });
+      }
+      // OPERACIÓN
+      A.push({ k: "operacion", n: "Operación", ow: "Carol y Meli", c: GRIS, nums: [{ v: "—", l: "pedidos atrasados", det: `<div style="font-size:12.5px;color:#555">Los pedidos todavía no se leen solos acá. Por ahora están en la planilla de despacho y en los avisos de Dante (8:15, 10:25 y 11:50).</div>` }], toca: "Ver planilla de despacho", url: URL_DESPACHO, nota: "Pendiente de conectar" });
+      // PLATA
+      {
+        const deuda = (sal || []).filter(e => e.mon === "ARS" && e.saldo > 0), tot = deuda.reduce((s, e) => s + e.saldo, 0);
+        const prox = rsVenceProx(7);
+        const nums = v === "hoy" ? [
+          { v: eg.venc.n, l: "pagos vencidos", sub: eg.venc.n ? plata(eg.venc.m) : "" },
+          { v: eg.hoy.n + eg.cheq.n, l: "pagos y cheques hoy", sub: eg.hoy.m + eg.cheq.m ? plata(eg.hoy.m + eg.cheq.m) : "" },
+          { v: lg.sinCargar.length, l: "entregas sin cargar", det: lista(lg.sinCargar.map(it => filaD(nomCorte(it), `${esc(it.taller || it.proveedor || "")}${parseFloat(it.precio_taller) > 0 ? "" : " · falta precio"}`))) }] : [
+          { v: plata(tot), l: "deuda talleres y prov.", det: sal ? lista(deuda.map(e => filaD(esc(e.n) + (e.revisar ? ` <span style="color:${T.rosa};font-size:11px">a revisar</span>` : ""), plata(e.saldo))), 20) : "Cargando…" },
+          { v: prox.length, l: "cheques 7 días", sub: prox.length ? plata(prox.reduce((s, x) => s + x.m, 0)) : "", det: lista(prox.map(x => filaD(esc(x.n), `${x.f.split("-").reverse().slice(0, 2).join("/")} · ${plata(x.m)}`))) },
+          { v: rev.length, l: "cuentas a revisar", det: lista(rev.map(c => filaD(esc(c.nombre), esc(c.revisar)))) }];
+        const c = eg.venc.n ? ROJO : (eg.hoy.n || eg.cheq.n || lg.sinCargar.length) ? AMAR : VERDE;
+        A.push({ k: "plata", n: "Plata", ow: "Vos, Meli y Fabián", c, nums, toca: eg.venc.n ? "Resolver pagos vencidos" : eg.cheq.n ? "Cubrir cheques" : "Nada", url: URL_EGRESOS });
+      }
+      // MINI SUR
+      {
+        const desde30 = Date.now() - 30 * 864e5, ent30 = lg.miniEnt.filter(it => (it.fecha_cerrado || 0) >= desde30);
+        const nums = [
+          { v: pt.mini.length, l: "cortes en taller", det: lista(pt.mini.map(it => filaD(nomCorte(it), esc(it.taller_corte || "")))) },
+          { v: ent30.length, l: "entregas 30 días", det: lista(ent30.map(it => filaD(nomCorte(it), esc(it.taller || it.proveedor || "")))) }];
+        A.push({ k: "minisur", n: "Mini Sur", ow: "Peque y Caro", c: VERDE, nums, toca: "Pagos a talleres en la planilla aparte", url: "https://claude.ai/artifact/6uHYDVee4Hp4WMBgtPyatu" });
+      }
+      return { dep, A };
+    }
+
+    function renderResumen() {
+      const cont = document.getElementById("resumenContenido");
+      if (!cont || !data) return;
+      const v = rsVista, { dep, A } = rsArmar(v);
+      const tabs = [["hoy", "Hoy · 5 min"], ["sem", "Semana · 30 min"], ["mes", "Mes"]];
+      let h = `<div style="background:${T.ciruela};color:#fff;font-size:11px;letter-spacing:1px;padding:9px 14px;border-radius:12px 12px 0 0;display:flex;justify-content:space-between;text-transform:uppercase"><span>Resumen · By Nina</span><span>${new Date().toLocaleDateString("es-AR", { weekday: "short", day: "numeric", month: "numeric" })}</span></div>`;
+      h += `<div style="display:flex;gap:6px;padding:10px 0">${tabs.map(([k, l]) => `<button data-rsv="${k}" style="flex:1;border-radius:40px;padding:8px 0;font-size:13px;border:1px solid ${T.azul};${k === v ? `background:${T.azul};color:#fff` : `background:#fff;color:${T.azul}`}">${l}</button>`).join("")}</div>`;
+      h += `<div style="border:1px solid ${T.rosa};border-radius:12px;padding:10px 12px;margin-bottom:10px;background:#fff"><div style="display:flex;justify-content:space-between;margin-bottom:4px"><b style="color:${T.rosa};font-size:14px">Depende de vos</b><span style="font-size:11px;color:#888">frena a otros</span></div>`;
+      h += dep.length ? dep.map(d => `<a href="${d.url}" target="_blank" rel="noopener" style="display:flex;justify-content:space-between;gap:8px;padding:7px 0;border-top:1px solid #f3e6ea;font-size:13px;text-decoration:none;color:inherit"><span>${esc(d.t)}${d.n > 1 ? ` <span style="color:#888">· ${d.n}</span>` : ""}${d.monto ? ` <b style="color:${T.rosa}">${plata(d.monto)}</b>` : ""}${d.sub ? `<div style="font-size:11px;color:#888">${esc(d.sub)}</div>` : ""}</span><span style="font-size:11px;color:${d.atr || d.dias >= 3 ? T.rosa : "#888"};white-space:nowrap">${d.dias ? "hace " + d.dias + " d" : ""} →</span></a>`).join("") : `<div style="font-size:13px;color:#666">Nada frenado por vos.</div>`;
+      h += `</div>`;
+      A.forEach(a => {
+        const abiertoAqui = rsAbierto && rsAbierto.k === a.k;
+        h += `<div style="border:1px solid #eee;border-radius:12px;padding:10px 12px;margin-bottom:8px;background:#fff">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px"><span style="font-weight:600;font-size:14px"><span style="width:9px;height:9px;border-radius:50%;display:inline-block;margin-right:7px;background:${a.c}"></span>${a.n}${a.nota ? ` <span style="font-size:11px;color:#888;font-weight:400">· ${a.nota}</span>` : ""}</span><span style="font-size:11px;color:#888">${a.ow}</span></div>
+          <div style="display:grid;grid-template-columns:repeat(${Math.min(a.nums.length, 3)},minmax(0,1fr));gap:6px">${a.nums.map((n, i) => `<div ${n.det ? `data-rsdet="${a.k}|${i}"` : ""} style="background:${abiertoAqui && rsAbierto.i === i ? "#eef2f8" : "#f6f6f6"};border-radius:8px;padding:7px 9px;${n.det ? "cursor:pointer" : ""}"><b style="display:block;font-size:16px;font-weight:600">${n.v}</b><span style="font-size:11px;color:#666">${n.l}${n.det ? " ›" : ""}</span>${n.sub ? `<div style="font-size:10.5px;color:#888">${esc(n.sub)}</div>` : ""}</div>`).join("")}</div>
+          ${abiertoAqui ? `<div style="margin-top:8px;padding:2px 2px 0">${a.nums[rsAbierto.i].det}</div>` : ""}
+          <div style="font-size:12px;color:#666;border-top:1px solid #eee;padding-top:7px;margin-top:8px">Te toca: ${a.toca === "Nada" || /^Nada/.test(a.toca) ? esc(a.toca) : `<${a.url ? `a href="${a.url}" target="_blank" rel="noopener"` : `span data-goto="${a.goto}"`} style="color:${T.rosa};cursor:pointer;text-decoration:none">${esc(a.toca)} →</${a.url ? "a" : "span"}>`}</div>
+        </div>`;
+      });
+      h += `<div style="font-size:11px;color:#aaa;margin:10px 0 4px;text-align:center">Web: Tienda Nube · Local: cargas de Ninox · Producción: fábrica · Plata: egresos · Operación: falta conectar</div>`;
+      cont.innerHTML = h;
+      cont.querySelectorAll("[data-rsv]").forEach(b => b.onclick = () => { rsVista = b.dataset.rsv; rsAbierto = null; try { localStorage.setItem("rsVista", rsVista); } catch (e) {} renderResumen(); });
+      cont.querySelectorAll("[data-rsdet]").forEach(b => b.onclick = () => { const [k, i] = b.dataset.rsdet.split("|"); rsAbierto = rsAbierto && rsAbierto.k === k && rsAbierto.i === +i ? null : { k, i: +i }; renderResumen(); });
+    }
+    window.renderResumen = renderResumen;
+
     try { window.tbRepAgr = localStorage.getItem("tbRepAgr") || "art"; } catch (e) {}
     window.renderTablero = render;
     let pend = null;
-    const reRender = () => { clearTimeout(pend); pend = setTimeout(() => { try { render(); } catch (e) { console.error("tablero", e); } }, 150); };
+    const reRender = () => { clearTimeout(pend); pend = setTimeout(() => { try { render(); } catch (e) { console.error("tablero", e); } try { renderResumen(); } catch (e) { console.error("resumen", e); } }, 150); };
     db.ref("fabrica_v5/pendientes_resumen").on("value", s => { tbPend = s.val() || {}; reRender(); }, () => { tbPend = {}; });
     db.ref("fabrica_v5/sections").on("value", s => { tbSec = s.val() || {}; reRender(); }, () => {});
     db.ref("fabrica_v5/actividad").limitToLast(2500).once("value").then(s => { tbAct = s.val() || {}; reRender(); }).catch(() => {});
     db.ref("fabrica_v5/costeos").once("value").then(s => { tbCosteos = s.val() || {}; reRender(); }).catch(() => {});
-    Promise.all(["programados", "ocurrencias", "egresos"].map(k => db.ref("egresos_v1/" + k).once("value").then(s => s.val() || {}).catch(() => ({}))))
-      .then(([programados, ocurrencias, egresos]) => { tbEgr = { programados, ocurrencias, egresos }; reRender(); });
+    Promise.all(["programados", "ocurrencias", "egresos", "cuentas", "cargos"].map(k => db.ref("egresos_v1/" + k).once("value").then(s => s.val() || {}).catch(() => ({}))))
+      .then(([programados, ocurrencias, egresos, cuentas, cargos]) => { tbEgr = { programados, ocurrencias, egresos, cuentas, cargos }; reRender(); });
     db.ref("dashboard").on("value", reRender);
     db.ref("dashboard_stock/actual").on("value", reRender);
     db.ref("dashboard_local_cargas").on("value", reRender);
