@@ -1433,6 +1433,99 @@
   const TR_DIAS = 14, TR_MIN = 2;
   let trTab = "llevar", trNoCortar = {}, trEnCurso = {}, trAbierto = null;
   db.ref("dashboard_nocortar").on("value", s => { trNoCortar = s.val() || {}; if (data && focoVista === "transf") renderFoco(); });
+  // Dic 2026: en "Para cortar", cada artículo muestra lo vendido en 7/15/30/45 días (web, local y total) y para cuántos días
+  // cubre el corte. Cuánto tarda el corte: historial del código (fecha de corte en Costeo → cierre del control en Logística,
+  // primera entrega de cada corte, mediana de los últimos 3); sin historial: 14 días si pasó por estampado/terminación, si no 7.
+  // Se puede cambiar a mano por artículo (dashboard_cortar_dias/{key}). El ritmo destacado es el de 7 días si la venta viene
+  // subiendo (7 días > 30 días + 15%) y el de 30 si viene estable o bajando.
+  const TR_LEAD_SIMPLE = 7, TR_LEAD_PROCESO = 14;
+  let trDiasMan = {}, fabCosteos = null, trLeadIdx = null, trCobQ = {}, trCobData = {};
+  db.ref("dashboard_cortar_dias").on("value", s => { trDiasMan = s.val() || {}; if (data && focoVista === "transf") renderFoco(); });
+  db.ref("fabrica_v5/costeos").on("value", s => { fabCosteos = s.val() || {}; trLeadIdx = null; if (data && focoVista === "transf") renderFoco(); }, () => { fabCosteos = {}; });
+  const trFechaMs = f => { if (f == null || f === "") return null; if (typeof f === "number") return f; const s = String(f).trim();
+    let m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})/); if (m) return new Date(+m[3] < 100 ? 2000 + +m[3] : +m[3], +m[2] - 1, +m[1]).getTime();
+    m = s.match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? new Date(+m[1], +m[2] - 1, +m[3]).getTime() : null; };
+  function trLeadIndex() {
+    if (trLeadIdx && trLeadIdx.l === logiItems && trLeadIdx.c === fabCosteos) return trLeadIdx.m;
+    const ini = new Map(); Object.entries(fabCosteos || {}).forEach(([k, c]) => { if (c && c.fecha_corte) { const t = trFechaMs(c.fecha_corte); if (t) ini.set(fabCk(c.numero_corte || k), t); } });
+    const m = new Map();
+    Object.values(logiItems || {}).forEach(it => {
+      if (!it || !it.code || it.origen === "proveedor") return;
+      const c = stNorm(it.code), e = m.get(c) || { cortes: new Map(), proceso: false }; m.set(c, e);
+      if (it.proceso || it.sigue_a_estampado || it.sigue_a) e.proceso = true;
+      if (it.estado !== "cerrado" || it.sigue_a_estampado || it.sigue_a || !it.numero_corte) return;
+      const fin = it.fecha_control_cerrado || it.fecha_cerrado, num = fabCk(it.numero_corte), t0 = ini.get(num);
+      if (!fin || !t0 || fin < t0) return;
+      const d = Math.max(1, Math.round((fin - t0) / 864e5)), prev = e.cortes.get(num);
+      if (!prev || fin < prev.fin) e.cortes.set(num, { num, d, fin });
+    });
+    trLeadIdx = { l: logiItems, c: fabCosteos, m };
+    return m;
+  }
+  function trLead(g) {
+    const man = trDiasMan[g.key];
+    if (man && man.dias > 0) return { d: +man.dias, src: "cambiado a mano", man: true };
+    const e = trLeadIndex().get(stNorm(g.k));
+    const cs = e ? [...e.cortes.values()].sort((a, b) => b.fin - a.fin).slice(0, 3) : [];
+    if (cs.length) { const ds = cs.map(c => c.d).sort((a, b) => a - b), med = ds[Math.floor((ds.length - 1) / 2)];
+      return { d: med, src: cs.length === 1 ? `según el último corte (${ds[0]} días)` : `según los últimos ${cs.length} cortes (${ds.slice(0, -1).join(", ")} y ${ds[ds.length - 1]} días)` }; }
+    return e && e.proceso ? { d: TR_LEAD_PROCESO, src: "sin historial · lleva estampado o terminación" } : { d: TR_LEAD_SIMPLE, src: "sin historial · valor general" };
+  }
+  // Venta del local de un código en los últimos N días: suma las cargas que entran enteras en esos N días (terminando en la
+  // última carga) y la lleva a N días por promedio diario. Si no entra ninguna, usa la última carga.
+  let trLocCache = null;
+  function trLocalN(k, N) {
+    const cs = lcListaCargas().filter(c => c.id !== "legacy" && (c.items || []).length);
+    if (!cs.length) return 0;
+    const key = cs.map(c => c.id + c.cargado).join(",");
+    if (!trLocCache || trLocCache.key !== key) trLocCache = { key, per: {} };
+    if (!trLocCache.per[N]) {
+      const fin = cs[0].hasta, ini = new Date(new Date(fin) - (N - 1) * 864e5).toISOString().slice(0, 10), us = [];
+      cs.forEach(c => { if (c.desde >= ini && !us.some(u => !(c.hasta < u.desde || c.desde > u.hasta))) us.push(c); });
+      if (!us.length) us.push(cs[0]);
+      const dias = us.reduce((x, c) => x + lcDiasRango(c.desde, c.hasta), 0), f = N / dias, mm = new Map();
+      us.forEach(c => (c.items || []).forEach(it => { if (!it) return; const kk = stNorm(it.k); mm.set(kk, (mm.get(kk) || 0) + (it.u || 0) * f); }));
+      trLocCache.per[N] = { m: mm, fin };
+    }
+    return trLocCache.per[N].m.get(stNorm(k)) || 0;
+  }
+  const trFmtDec = v => v.toLocaleString("es-AR", { maximumFractionDigits: 1 });
+  function trCobCards(key) {
+    const c = trCobData[key]; if (!c) return "";
+    const q = Math.max(0, trCobQ[key] != null ? trCobQ[key] : c.q0), hoy = Date.now();
+    return c.ritmos.map(([l, v, per]) => {
+      const dest = per === c.dest, borde = dest ? "border:1.5px solid #416096" : "border:1px solid #e5e7eb";
+      if (!(v > 0)) return `<div class="rounded-lg px-3 py-2" style="${borde}"><div class="text-xs text-slate-500">${l}</div><div class="text-slate-400" style="font-size:15px">sin venta</div></div>`;
+      const queda = c.st - v * c.lead, dias = c.lead + (Math.max(0, queda) + q) / v, hasta = new Date(hoy + dias * 864e5).toLocaleDateString("es-AR", { day: "numeric", month: "numeric" });
+      return `<div class="rounded-lg px-3 py-2" style="${borde};background:${dest ? "#F3F6FB" : "#fff"}"><div class="text-xs text-slate-500">${l}${dest ? " · el que se usa" : ""}</div>
+        <div style="font-size:20px;font-weight:600;font-family:Poppins,sans-serif">${fmtNum(Math.round(dias))} días</div><div class="text-xs text-slate-500">hasta ~${hasta}</div>
+        <div class="text-xs" style="color:${queda < 0 ? "#A32D2D" : "#64748b"}">${queda < 0 ? "se queda sin stock antes de que entre" : "al entrar quedan ~" + fmtNum(Math.round(queda))}</div></div>`; }).join("");
+  }
+  const trCoberturaSegura = g => { try { return trCobertura(g); } catch (e) { console.error("Cobertura", g && g.k, e); return ""; } };
+  function trCobertura(g) {
+    const P = [["7dias", 7, "7 días"], ["15dias", 15, "15 días"], ["30dias", 30, "30 días"], ["45dias", 45, "45 días"]];
+    const filas = P.map(([per, n, l]) => { const w = (g.p && g.p.ventasPorPeriodo && g.p.ventasPorPeriodo[per] && g.p.ventasPorPeriodo[per].unidades) || 0, lo = trLocalN(g.k, n);
+      return { per, n, l, w, lo, t: w + lo, d: (w + lo) / n }; });
+    const it = (stockActual && stockActual.items || []).find(i => i && stNorm(i.k) === stNorm(g.k));
+    const st = g.p ? (g.p.stockTotal || 0) + stAvellaneda(g.p) : it ? (it.n || 0) + (it.a || 0) : 0;
+    const d7 = filas[0].d, d30 = filas[2].d, sube = d30 > 0 ? d7 > d30 * 1.15 : d7 > 0, baja = d30 > 0 && d7 < d30 * 0.85;
+    const ld = trLead(g);
+    trCobData[g.key] = { st, lead: ld.d, q0: Math.round(g.u), dest: sube ? "7dias" : "30dias", ritmos: [["Al ritmo de 7 días", d7, "7dias"], ["Al ritmo de 15 días", filas[1].d, "15dias"], ["Al ritmo de 30 días", d30, "30dias"]] };
+    const tend = sube ? ["Viene subiendo", "#EAF3DE", "#27500A"] : baja ? ["Viene bajando", "#FCEBEB", "#A32D2D"] : ["Estable", "#F1EFE8", "#444441"];
+    const fin = trLocCache && trLocCache.per[7] ? trLocCache.per[7].fin.split("-").reverse().slice(0, 2).join("/") : "";
+    return `<div class="mt-1" onclick="event.stopPropagation()">
+      <div class="flex flex-wrap items-center gap-2 text-sm text-slate-500">Vendido <span class="chip" style="background:${tend[1]};color:${tend[2]};font-size:12px">${tend[0]}</span>
+        <span class="ml-auto">Stock hoy: fábrica ${fmtNum(g.p ? g.p.stockTotal || 0 : it ? it.n || 0 : 0)} · Avellaneda ${fmtNum(g.p ? stAvellaneda(g.p) : it ? it.a || 0 : 0)} · <b style="color:#191919">${fmtNum(st)}</b></span></div>
+      <table class="text-sm mt-1 w-full" style="table-layout:fixed;border-collapse:collapse"><thead><tr class="text-slate-400"><th class="text-left font-normal"></th><th class="font-normal">Web</th><th class="font-normal">Local</th><th class="font-normal">Total</th><th class="font-normal">Por día</th></tr></thead>
+      <tbody>${filas.map(f => { const dest = (sube && f.per === "7dias") || (!sube && f.per === "30dias");
+        return `<tr style="border-top:1px solid #f1f5f9;${dest ? "background:#F3F6FB;color:#416096" : ""}"><td class="py-1 pl-1">Últimos ${f.l}</td><td class="text-center">${fmtNum(f.w)}</td><td class="text-center">${fmtNum(Math.round(f.lo))}</td><td class="text-center font-semibold">${fmtNum(Math.round(f.t))}</td><td class="text-center">${trFmtDec(f.d)}</td></tr>`; }).join("")}</tbody></table>
+      <div class="text-xs text-slate-400 mt-1">Web hasta hoy (Tienda Nube) · local hasta la última carga de Ninox${fin ? " (" + fin + ")" : ""}.</div>
+      <div class="flex flex-wrap items-center gap-2 mt-3 text-sm">
+        <span>Cortar</span><input type="number" min="0" step="10" data-cobq="${focoEsc(g.key)}" value="${trCobQ[g.key] != null ? trCobQ[g.key] : Math.round(g.u)}" class="border border-slate-300 rounded-lg px-2 py-1" style="width:84px;background:#fff"><span>u.</span>
+        <span class="ml-2 text-slate-500">Tarda</span><input type="number" min="1" step="1" data-cobd="${focoEsc(g.key)}" value="${ld.d}" class="border border-slate-300 rounded-lg px-2 py-1" style="width:64px;background:#fff"><span>días</span>
+        <span class="text-xs text-slate-500">${focoEsc(ld.src)}${ld.man ? ` · <button class="underline" data-cobauto="${focoEsc(g.key)}">volver al automático</button>` : ""}</span></div>
+      <div data-cobcards="${focoEsc(g.key)}" class="grid gap-2 mt-2" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr))">${trCobCards(g.key)}</div></div>`;
+  }
   // Nov 2026: "Ya está en curso" marcado a mano (dashboard_encurso/{código}). Se borra solo cuando la app de
   // fábrica tiene un corte con ese código; a los TR_MANUAL_DIAS sin aparecer vuelve a "Para cortar" con aviso.
   const TR_MANUAL_DIAS = 14;
@@ -1592,7 +1685,7 @@
       const trChicosTxt = g => { const m = trChicos.get(g.key); return m && m.size && trTotArt.get(g.key) >= TR_MIN_CORTE ? `<div class="text-xs text-slate-400 mt-1">Fuera de la tiza (menos de ${TR_MIN_COLOR}): ${[...m].map(([co, t]) => focoEsc(co) + " " + fmtNum(t)).join(" · ")}</div>` : ""; };
       const tarjCorte = g => `<div class="border border-slate-200 rounded-xl p-3 bg-white"><div class="flex flex-col gap-2">
           <div class="flex gap-3 min-w-0 ${g.p ? "cursor-pointer" : ""}" ${g.p ? `data-prodopen="${g.p.id}"` : ""}>${foto(g.p, 44)}<div class="min-w-0"><div class="font-semibold" style="font-size:16px">${focoEsc(g.d)}</div><div style="color:#9B5C6B;font-size:13px">≈ ${fmtNum(g.u)} a cortar · ${focoEsc(g.k)}</div></div></div>
-          <div class="flex flex-wrap gap-1.5"><button class="pill" data-nocortar="${focoEsc(g.key)}" data-nocd="${focoEsc(g.d)}">No cortar más</button><button class="pill" data-trabrir="manual" data-trk="${focoEsc(g.key)}">Ya está en curso</button><button class="pill" style="${azul}" data-trabrir="mandar" data-trk="${focoEsc(g.key)}">Mandar a Fábrica</button></div></div>${grillaRep(g, "#FCEBEB", "#A32D2D")}${trChicosTxt(g)}${accion(g)}</div>`;
+          <div class="flex flex-wrap gap-1.5"><button class="pill" data-nocortar="${focoEsc(g.key)}" data-nocd="${focoEsc(g.d)}">No cortar más</button><button class="pill" data-trabrir="manual" data-trk="${focoEsc(g.key)}">Ya está en curso</button><button class="pill" style="${azul}" data-trabrir="mandar" data-trk="${focoEsc(g.key)}">Mandar a Fábrica</button></div></div>${trCoberturaSegura(g)}${grillaRep(g, "#FCEBEB", "#A32D2D")}${trChicosTxt(g)}${accion(g)}</div>`;
       h += cats.length ? cats.map((c, i) => catBox(c, tarjetas(c.arts.map(tarjCorte).join("")), i === 0)).join("")
         : `<div class="card p-4 text-sm text-slate-500">${catsBajo.length ? `Ningún artículo llega al mínimo de ${TR_MIN_CORTE} u. (abajo).` : enCursoFilas.length ? "Lo que falta ya está en fábrica (abajo)." : "No falta nada para las 2 semanas de cada lado."}</div>`;
       if (catsBajo.length) { const ab = catsBajo.flatMap(c => c.arts).sort((a, b) => b.u - a.u);
@@ -1639,6 +1732,12 @@
     }
     cont.innerHTML = h;
     cont.querySelectorAll("[data-trtab]").forEach(b => b.onclick = () => { trTab = b.dataset.trtab; renderTransf(); });
+    cont.querySelectorAll("[data-cobq]").forEach(i => i.oninput = () => { const k = i.dataset.cobq, v = parseInt(i.value); trCobQ[k] = isNaN(v) ? 0 : v;
+      const box = [...cont.querySelectorAll("[data-cobcards]")].find(x => x.dataset.cobcards === k); if (box) box.innerHTML = trCobCards(k); });
+    cont.querySelectorAll("[data-cobd]").forEach(i => { i.oninput = () => { const k = i.dataset.cobd, v = parseInt(i.value); if (!(v > 0) || !trCobData[k]) return; trCobData[k].lead = v;
+        const box = [...cont.querySelectorAll("[data-cobcards]")].find(x => x.dataset.cobcards === k); if (box) box.innerHTML = trCobCards(k); };
+      i.onchange = () => { const v = parseInt(i.value); if (v > 0) db.ref("dashboard_cortar_dias/" + i.dataset.cobd).set({ dias: v, ts: Date.now() }); }; });
+    cont.querySelectorAll("[data-cobauto]").forEach(b => b.onclick = e => { e.stopPropagation(); db.ref("dashboard_cortar_dias/" + b.dataset.cobauto).remove(); });
     const bn = cont.querySelector("#trNinox"); if (bn) bn.onclick = () => trHojaNinox(agrupar(llevarFilas), grillaRep, fl(stockActual.fecha));
     cont.querySelectorAll("[data-nocortar]").forEach(b => b.onclick = e => { e.stopPropagation(); db.ref("dashboard_nocortar/" + b.dataset.nocortar).set({ d: b.dataset.nocd, ts: Date.now() }); });
     cont.querySelectorAll("[data-sicortar]").forEach(b => b.onclick = () => db.ref("dashboard_nocortar/" + b.dataset.sicortar).remove());
