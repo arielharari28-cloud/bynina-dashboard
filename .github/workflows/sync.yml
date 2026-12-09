@@ -27,3 +27,11 @@ jobs:
           FIREBASE_DB_URL: ${{ secrets.FIREBASE_DB_URL }}
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
         run: npm run sync
+
+      - name: Resumen para Claude (repo privado bynina-datos)
+        continue-on-error: true
+        env:
+          FIREBASE_DB_URL: ${{ secrets.FIREBASE_DB_URL }}
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          DATOS_TOKEN: ${{ secrets.DATOS_TOKEN }}
+        run: node scripts/resumen-datos.js
