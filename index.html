@@ -48,6 +48,7 @@
     <div class="navitem active" data-view="resumen">📋 Resumen</div>
     <div class="navitem" data-view="tablero">🧭 Tablero</div>
     <div class="navitem" data-view="foco">🔎 Foco</div>
+    <div class="navitem" data-view="valorizado">💰 Stock valorizado</div>
     <div class="navitem" data-view="cyber">🔥 Cyber</div>
     <div class="text-[10px] font-semibold text-slate-400 uppercase tracking-widest px-3 pt-4 pb-1">Configuración</div>
     <div class="navitem" data-view="clasificar">🏷️ Clasificar <span id="clasifBadge" class="chip" style="display:none;background:#dc2626;color:#fff;margin-left:auto"></span></div>
@@ -60,6 +61,7 @@
     <div class="navitem active" data-view="resumen">📋 Resumen</div>
     <div class="navitem" data-view="tablero">🧭 Tablero</div>
     <div class="navitem" data-view="foco">🔎 Foco</div>
+    <div class="navitem" data-view="valorizado">💰 Stock valorizado</div>
     <div class="navitem" data-view="cyber">🔥 Cyber</div>
     <div class="navitem" data-view="clasificar">🏷️ Clasificar <span id="clasifBadgeM" class="chip" style="display:none;background:#dc2626;color:#fff;margin-left:4px"></span></div>
   </nav>
@@ -134,6 +136,11 @@
       <div id="dashClasif"></div>
     </div>
 
+    <!-- ===================== STOCK VALORIZADO ===================== -->
+    <div class="view" data-view="valorizado">
+      <div style="background:#3F2A2F;color:#fff;font-size:11px;letter-spacing:1px;padding:8px 14px;border-radius:12px;text-transform:uppercase;font-family:Poppins,sans-serif">Stock valorizado · Nina + Avellaneda</div>
+      <div id="valorContenido" style="font-family:Inter,sans-serif"></div>
+    </div>
     <!-- ===================== STOCK GENERAL ===================== -->
     <div class="view" data-view="frenado">
       <div style="background:#3F2A2F;color:#fff;font-size:11px;letter-spacing:1px;padding:8px 14px;border-radius:12px;text-transform:uppercase">Stock activo, lento y frenado</div>
@@ -278,6 +285,7 @@
     const mItem = document.querySelector('#mobileNav .navitem[data-view="' + view + '"]');
     if (mItem && mItem.scrollIntoView) mItem.scrollIntoView({ block: "nearest", inline: "center" });
     window.scrollTo(0, 0);
+    if (view === "valorizado" && window.renderValor) { try { window.renderValor(); } catch (e) { console.error("valorizado", e); } }
   }
 
 
@@ -3073,6 +3081,150 @@
     let t = null; const re = () => { clearTimeout(t); t = setTimeout(() => { try { render(); } catch (e) { console.error("frenado", e); } try { if (window.renderTablero) window.renderTablero(); } catch (e) {} }, 200); };
     db.ref("dashboard_stock_excluir").on("value", s => { frExcl = s.val() || {}; re(); });
     db.ref("dashboard").on("value", re); db.ref("dashboard_stock/actual").on("value", re); db.ref("dashboard_local_cargas").on("value", re);
+  })();
+  // ================= Stock valorizado (dic 2026) =================
+  // Como el "stock valorizado" de Ninox pero agrupado: categoría, familia, línea o artículo.
+  // Stock: planilla de Ninox (Nina + Avellaneda) · Precios: listas de Ninox (Lista Local y Costo) que se suben acá
+  // y quedan en dashboard_precios/items/{código} = { l: lista local, c: costo }.
+  // Temporada: la de la pestaña de la planilla (Verano/Invierno); "Todo el año" si tiene la línea Básicos o si se marcó
+  // a mano en dashboard_familias/art/{código}/temp ("todo" | "V" | "I"). En Ninox la temporada solo define la lista de precios.
+  (function () {
+    let vlPrecios = {}, vlAct = null, vlG = "cat", vlF = "todos", vlT = "T", vlV = "co", vlOpen = {}, vlMsg = "";
+    const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    const num = n => Math.round(n || 0).toLocaleString("es-AR");
+    const plata = n => { n = Math.round(n || 0); return Math.abs(n) >= 1e6 ? "$ " + (n / 1e6).toLocaleString("es-AR", { maximumFractionDigits: 1 }) + " M" : "$ " + n.toLocaleString("es-AR"); };
+    const nr = c => String(c == null ? "" : c).toUpperCase().trim().replace(/-/g, "").replace(/^0+(?=.)/, "");
+    const iso = d => d.toISOString().slice(0, 10);
+    const AZUL = "#416096", ROSA = "#9B5C6B", OCRE = "#c08a2b", CEL = "#8FADC5";
+    const CL = { a: ["Activo", AZUL], l: ["Lento", OCRE], f: ["Frenado", ROSA] };
+    const SUG = { rep: ["Reponer", AZUL], emp: ["Empujar", OCRE], liq: ["Liquidar", ROSA], ok: ["Bien", "#6b8f71"], fdt: ["Fuera de temp.", CEL], nuevo: ["Nuevo", "#7c8a9a"], enliq: ["En liquidación", "#a1a1aa"] };
+    const TEMP = { V: "Verano", I: "Invierno", T: "Todo el año", "?": "Sin temporada" };
+    // Temporada que corre: octubre a marzo verano, abril a septiembre invierno.
+    const tempHoy = () => { const m = new Date().getMonth() + 1; return m >= 4 && m <= 9 ? "I" : "V"; };
+
+    function datos() {
+      if (!stockActual || !stockActual.items) return null;
+      const prods = ((data && data.productos) || []).filter(p => p && p.id != null), porCod = new Map();
+      prods.forEach(p => { const c = nr(stCodigo(p)); if (c && !porCod.has(c)) porCod.set(c, p); });
+      const hoy = new Date(), h30 = iso(new Date(hoy - 30 * 864e5)), h90 = iso(new Date(hoy - 90 * 864e5)), loc30 = new Map(), loc90 = new Map();
+      (typeof lcListaCargas === "function" ? lcListaCargas() : []).forEach(c => (c.items || []).forEach(it => { const k = nr(it.k), u = it.u || 0; if (!u) return;
+        if (c.hasta >= h30) loc30.set(k, (loc30.get(k) || 0) + u); if (c.hasta >= h90) loc90.set(k, (loc90.get(k) || 0) + u); }));
+      return stockActual.items.filter(i => i && ((i.n || 0) + (i.a || 0)) > 0).map(i => {
+        const k = nr(i.k), fk = fmK(i.k), p = porCod.get(k) || null, a = fmArt[fk] || {}, st = (i.n || 0) + (i.a || 0);
+        const pr = vlPrecios[fk] || {}, lista = pr.l || i.pv || 0, costo = pr.c || i.pc || (i.co && st ? i.co / st : 0);
+        const v30 = (p ? clVend(p, "30dias") : 0) + (loc30.get(k) || 0), v90 = (p ? clVend(p, "60dias") : 0) + (loc90.get(k) || 0);
+        const cob = v30 > 0 ? st / (v30 / 30) : Infinity, clase = v30 > 0 ? (cob > 365 ? "l" : "a") : (v90 > 0 ? "l" : "f");
+        const cat = p ? fmCatDe(p) : (a.cat || "Sin publicar");
+        const li = p ? fmLineasDe(p, cat) : (a.li ? Object.keys(a.li).filter(x => x !== "_ninguna").map(clUnkey) : []);
+        const famK = p ? fmFamDe(p) : (a.f || fmK(fmFamCod(i.k)));
+        const tPlan = /verano/i.test(i.t || "") ? "V" : /invierno/i.test(i.t || "") ? "I" : "?";
+        const temp = li.includes("Básicos") || a.temp === "todo" ? "T" : (a.temp === "V" || a.temp === "I") ? a.temp : tPlan;
+        return { k: i.k, fk, d: i.d || (p && p.producto) || "", p, st, n: i.n || 0, a: i.a || 0, v30, cob, clase, cat, li, famK, temp, tPlan,
+          manual: a.temp || "", basico: li.includes("Básicos"), lista, costo, estPrecio: !pr.l, liq: !!a.liq, nuevo: !!(p && fmEsNuevo(p)) };
+      });
+    }
+    const valor = x => x.st * (vlV === "co" ? x.costo : x.lista);
+    function sugArt(x) {
+      if (x.nuevo) return "nuevo"; if (x.liq) return "enliq";
+      if (x.temp !== "T" && x.temp !== "?" && x.temp !== tempHoy() && x.clase !== "a") return "fdt";
+      if (x.clase === "f") return "liq"; if (x.clase === "l") return x.v30 && x.st / x.v30 > 12 ? "liq" : "emp";
+      const m = x.st / (x.v30 || 1); return m < 1 ? "rep" : m >= 3 ? "emp" : "ok";
+    }
+    function agg(list) {
+      const o = { st: 0, n: 0, a: 0, v: 0, val: 0, va: 0, vl: 0, vf: 0, fdt: 0, items: list };
+      list.forEach(x => { const w = valor(x), s = sugArt(x); o.st += x.st; o.n += x.n; o.a += x.a; o.v += x.v30; o.val += w;
+        if (s === "nuevo") o.va += w; else o["v" + x.clase] += w; if (s === "fdt") o.fdt += w; });
+      o.mes = o.v ? o.st / o.v : Infinity; o.par = o.val ? (o.vl + o.vf) / o.val : 0;
+      o.sug = o.val && o.fdt / o.val >= 0.5 ? "fdt" : o.par >= 0.5 ? "liq" : o.v > 0 && o.mes < 1 ? "rep" : o.mes >= 3 ? "emp" : "ok";
+      return o;
+    }
+    function grupos(L) {
+      const m = new Map(), add = (k, x) => { if (!m.has(k)) m.set(k, []); m.get(k).push(x); };
+      L.forEach(x => { if (vlG === "art") add(x.fk, x); else if (vlG === "cat") add(x.cat, x); else if (vlG === "fam") add(x.famK, x); else (x.li.length ? x.li : ["Sin línea"]).forEach(l => add(l, x)); });
+      return [...m.entries()].map(([k, l]) => {
+        const o = agg(l), top = [...l].sort((a, b) => b.st - a.st)[0];
+        let name = k, sub = l.length + " artículos";
+        if (vlG === "art") { name = top.d; sub = top.k + " · " + top.cat + " · " + TEMP[top.temp]; o.sug = sugArt(top); }
+        else if (vlG === "fam") { name = (fmFam[k] && fmFam[k].n) || (l.length > 1 ? fmNombreSug(k, l.map(x => ({ p: x.p || { producto: x.d }, c: x.k }))) : top.d); sub = l.length + (l.length > 1 ? " artículos · " : " artículo · ") + top.cat; }
+        return { k, name, sub, ...o };
+      }).sort((a, b) => b.val - a.val);
+    }
+    const chip = (t, c) => `<span style="display:inline-block;font-size:11px;padding:2px 9px;border-radius:40px;color:#fff;background:${c};white-space:nowrap">${t}</span>`;
+    const pill = (on, attr, v, t) => `<button data-${attr}="${v}" style="border-radius:40px;padding:5px 14px;font-size:12px;border:1px solid ${AZUL};color:${on ? "#fff" : AZUL};background:${on ? AZUL : "#fff"};margin:0 4px 4px 0">${t}</button>`;
+    const mes = o => o.mes === Infinity ? "—" : o.mes > 24 ? "+24" : o.mes.toLocaleString("es-AR", { maximumFractionDigits: 1 });
+    const barra = o => { const t = o.val || 1; return `<div style="display:flex;height:6px;border-radius:4px;overflow:hidden;background:#f1f5f9"><div style="width:${o.va / t * 100}%;background:${AZUL}"></div><div style="width:${o.vl / t * 100}%;background:${OCRE}"></div><div style="width:${o.vf / t * 100}%;background:${ROSA}"></div></div><div style="font-size:11px;color:#888">${Math.round(o.par * 100)}% · ${plata(o.vl + o.vf)}</div>`; };
+
+    function render() {
+      const cont = document.getElementById("valorContenido"); if (!cont) return;
+      const all = datos();
+      if (!all) { cont.innerHTML = `<div style="padding:16px;color:#666">Subí la planilla de stock de Ninox (en Foco) para ver el stock valorizado.</div>`; return; }
+      const L = all.filter(x => vlT === "todos" || x.temp === vlT), T = agg(L), gs = grupos(L), cnt = { todos: gs.length };
+      gs.forEach(g => cnt[g.sug] = (cnt[g.sug] || 0) + 1);
+      const sinLista = all.filter(x => x.estPrecio).length;
+      const caja = (l, v, c, s) => `<div style="background:#f8fafc;border-radius:12px;padding:10px 12px;flex:1;min-width:140px"><div style="font-size:12px;color:${c};font-weight:600">${l}</div><div style="font-size:20px;font-weight:700;color:${l === "Total" ? ROSA : "#111"}">${plata(v)}</div><div style="font-size:11px;color:#888">${s}</div></div>`;
+      const fo = [["todos", "Todos"], ["rep", "Reponer"], ["emp", "Empujar"], ["liq", "Liquidar"], ["fdt", "Fuera de temp."]];
+      const vis = gs.filter(g => vlF === "todos" || g.sug === vlF).slice(0, vlG === "art" ? 150 : 80);
+      let filas = "";
+      vis.forEach(g => {
+        const abierto = vlG !== "art" && vlOpen[g.k];
+        filas += `<tr data-vlg="${esc(g.k)}" style="border-top:1px solid #eee;cursor:${vlG === "art" ? "default" : "pointer"}">
+          <td style="padding:8px 6px 8px 12px;text-align:left"><div style="font-weight:600">${vlG !== "art" ? (abierto ? "▾ " : "▸ ") : ""}${esc(g.name)}</div><div style="font-size:11px;color:#888">${esc(g.sub)}</div></td>
+          <td style="padding:8px 6px;text-align:right">${num(g.st)}<div style="font-size:11px;color:#888">N ${num(g.n)} · A ${num(g.a)}</div></td>
+          <td style="padding:8px 6px;text-align:right;color:${ROSA};font-weight:600">${plata(g.val)}</td>
+          <td style="padding:8px 6px;text-align:right">${num(g.v)}</td>
+          <td style="padding:8px 6px;text-align:right">${mes(g)}</td>
+          <td style="padding:8px 6px;min-width:110px">${barra(g)}</td>
+          <td style="padding:8px 12px 8px 6px;text-align:right">${chip(...SUG[g.sug])}</td></tr>`;
+        if (abierto) [...g.items].sort((a, b) => valor(b) - valor(a)).forEach(x => {
+          const o = agg([x]), s = sugArt(x);
+          const selT = x.basico ? `<span style="font-size:11px;color:#888">Todo el año (Básicos)</span>` : `<select data-vltemp="${esc(x.fk)}" style="font-size:11px;border:1px solid #ddd;border-radius:40px;padding:2px 6px"><option value="">${TEMP[x.tPlan]} (Ninox)</option>${["todo", "V", "I"].map(v => `<option value="${v}" ${x.manual === v ? "selected" : ""}>${v === "todo" ? "Todo el año" : TEMP[v]}</option>`).join("")}</select>`;
+          filas += `<tr style="background:#fafafa;border-top:1px solid #f1f1f1">
+            <td style="padding:6px 6px 6px 28px;text-align:left"><div>${esc(x.d)}</div><div style="font-size:11px;color:#888">${esc(x.k)} · lista $ ${num(x.lista)}${x.estPrecio ? "*" : ""} · costo $ ${num(x.costo)} · ${selT}</div></td>
+            <td style="padding:6px;text-align:right">${num(x.st)}</td><td style="padding:6px;text-align:right">${plata(valor(x))}</td>
+            <td style="padding:6px;text-align:right">${num(x.v30)}</td><td style="padding:6px;text-align:right">${mes(o)}</td>
+            <td style="padding:6px">${chip(...CL[x.clase])}</td><td style="padding:6px 12px 6px 6px;text-align:right">${chip(...SUG[s])}</td></tr>`;
+        });
+      });
+      const fecha = stockActual.fecha ? stockActual.fecha.split("-").reverse().join("/") : "—";
+      cont.innerHTML = `
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0">${caja("Total", T.val, "#666", num(T.st) + " u.")}${caja("Activo", T.va, AZUL, "vendió en 30 días o es nuevo")}${caja("Lento", T.vl, OCRE, "vende poco")}${caja("Frenado", T.vf, ROSA, "nada en 90 días")}</div>
+        <div style="display:flex;flex-wrap:wrap;align-items:center;font-size:12px;color:#666"><span style="width:90px">Temporada</span>${[["todos", "Todo"], ["V", "Verano"], ["I", "Invierno"], ["T", "Todo el año"]].map(([v, t]) => pill(vlT === v, "vlt", v, t)).join("")}</div>
+        <div style="display:flex;flex-wrap:wrap;align-items:center;font-size:12px;color:#666"><span style="width:90px">Agrupar por</span>${[["cat", "Categoría"], ["fam", "Familia"], ["lin", "Línea"], ["art", "Artículo"]].map(([v, t]) => pill(vlG === v, "vlg2", v, t)).join("")}</div>
+        <div style="display:flex;flex-wrap:wrap;align-items:center;font-size:12px;color:#666"><span style="width:90px">Valorizar a</span>${pill(vlV === "co", "vlv", "co", "Costo")}${pill(vlV === "lo", "vlv", "lo", "Lista local")}</div>
+        <div style="display:flex;flex-wrap:wrap;align-items:center;font-size:12px;color:#666;margin-bottom:6px"><span style="width:90px">Ver</span>${fo.map(([v, t]) => pill(vlF === v, "vlf", v, t + " " + (cnt[v] || 0))).join("")}</div>
+        <div style="overflow-x:auto;background:#fff;border:1px solid #eee;border-radius:12px"><table style="width:100%;border-collapse:collapse;font-size:13px">
+          <tr style="color:#666;font-size:11px;text-align:right"><th style="text-align:left;padding:8px 6px 8px 12px">${{ cat: "Categoría", fam: "Familia", lin: "Línea", art: "Artículo" }[vlG]}</th><th style="padding:8px 6px">Stock</th><th style="padding:8px 6px">${vlV === "co" ? "A costo" : "Lista local"}</th><th style="padding:8px 6px">Venta 30d</th><th style="padding:8px 6px">Meses</th><th style="padding:8px 6px">Parado</th><th style="padding:8px 12px 8px 6px">Sugerencia</th></tr>
+          ${filas || `<tr><td colspan="7" style="padding:14px;color:#888">Nada con este filtro</td></tr>`}</table></div>
+        ${vlG === "lin" ? `<div style="font-size:11px;color:#888;margin-top:6px">Un artículo con dos líneas suma en las dos, así que por línea los totales se pisan.</div>` : ""}
+        <div style="font-size:11px;color:#888;margin-top:8px">Stock: planilla Ninox del ${fecha} · Precios: lista de Ninox${vlAct ? " cargada el " + new Date(vlAct).toLocaleDateString("es-AR") : ""}${sinLista ? ` · ${sinLista} artículos sin lista (*): usan el precio de la planilla` : ""} · Venta: web 30 días + local (cargas de Ninox) · Sugerencia: Reponer &lt;1 mes de stock, Empujar ≥3 meses, Liquidar si la mitad de la plata está lenta o frenada, Fuera de temporada lo de la otra temporada que no se mueve, Nuevo los primeros 30 días.</div>
+        <div style="margin-top:10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap"><label style="border:1px solid ${AZUL};color:${AZUL};border-radius:40px;padding:6px 14px;font-size:12px;cursor:pointer">Subir lista de precios de Ninox (Excel)<input type="file" id="vlFile" accept=".xlsx,.xls,.csv" multiple style="display:none"></label><span style="font-size:12px;color:#666">${esc(vlMsg)}</span></div>`;
+      cont.querySelectorAll("[data-vlt]").forEach(b => b.onclick = () => { vlT = b.dataset.vlt; vlF = "todos"; vlOpen = {}; render(); });
+      cont.querySelectorAll("[data-vlg2]").forEach(b => b.onclick = () => { vlG = b.dataset.vlg2; vlOpen = {}; render(); });
+      cont.querySelectorAll("[data-vlv]").forEach(b => b.onclick = () => { vlV = b.dataset.vlv; render(); });
+      cont.querySelectorAll("[data-vlf]").forEach(b => b.onclick = () => { vlF = b.dataset.vlf; render(); });
+      cont.querySelectorAll("tr[data-vlg]").forEach(t => t.onclick = () => { if (vlG === "art") return; const k = t.dataset.vlg; vlOpen[k] = !vlOpen[k]; render(); });
+      cont.querySelectorAll("[data-vltemp]").forEach(s => { s.onclick = e => e.stopPropagation(); s.onchange = () => db.ref("dashboard_familias/art/" + s.dataset.vltemp + "/temp").set(s.value || null); });
+      const f = document.getElementById("vlFile"); if (f) f.onchange = async () => {
+        try {
+          const upd = {}; let n = 0;
+          for (const file of f.files) {
+            const wb = XLSX.read(await file.arrayBuffer(), { type: "array" }), rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: null });
+            const h = rows.findIndex(r => r && r.some(c => lcNorm(c) === "codigo")); if (h < 0) throw new Error("No encuentro la columna Codigo en " + file.name);
+            const col = t => rows[h].findIndex(c => lcNorm(c) === t), iK = col("codigo"), iL = col("lista local"), iC = col("costo");
+            if (iL < 0 && iC < 0) throw new Error("Faltan las columnas Lista Local y Costo en " + file.name);
+            rows.slice(h + 1).forEach(r => { if (!r || r[iK] == null || String(r[iK]).trim() === "") return;
+              const l = iL >= 0 ? parseNumAR(r[iL]) : 0, c = iC >= 0 ? parseNumAR(r[iC]) : 0; if (!l && !c) return;
+              upd["items/" + fmK(String(r[iK]).trim().replace(/\.0$/, ""))] = { l: l || null, c: c || null }; n++; });
+          }
+          upd.actualizado = Date.now(); await db.ref("dashboard_precios").update(upd);
+          vlMsg = `✓ ${n} precios cargados`; render();
+        } catch (e) { vlMsg = "No se pudo leer: " + e.message; render(); }
+      };
+    }
+    window.renderValor = render;
+    let t = null; const re = () => { clearTimeout(t); t = setTimeout(() => { if (!document.querySelector('.view.active[data-view="valorizado"]')) return; try { render(); } catch (e) { console.error("valorizado", e); } }, 200); };
+    db.ref("dashboard_precios").on("value", s => { const v = s.val() || {}; vlPrecios = v.items || {}; vlAct = v.actualizado || null; re(); });
+    db.ref("dashboard").on("value", re); db.ref("dashboard_stock/actual").on("value", re); db.ref("dashboard_local_cargas").on("value", re); db.ref("dashboard_familias").on("value", re);
   })();
 </script>
 <script>document.getElementById("tableroFecha").textContent=new Date().toLocaleDateString("es-AR",{weekday:"short",day:"2-digit",month:"2-digit"});</script>
