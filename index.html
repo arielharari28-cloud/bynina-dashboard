@@ -3116,7 +3116,7 @@
         const cob = v30 > 0 ? st / (v30 / 30) : Infinity, clase = v30 > 0 ? (cob > 365 ? "l" : "a") : (v90 > 0 ? "l" : "f");
         const cat = p ? fmCatDe(p) : (a.cat || "Sin publicar");
         const li = p ? fmLineasDe(p, cat) : (a.li ? Object.keys(a.li).filter(x => x !== "_ninguna").map(clUnkey) : []);
-        const famK = p ? fmFamDe(p) : (a.f || fmK(fmFamCod(i.k)));
+        const famK = a.f || "__sin";
         const tPlan = /verano/i.test(i.t || "") ? "V" : /invierno/i.test(i.t || "") ? "I" : "?";
         const temp = li.includes("Básicos") || a.temp === "todo" ? "T" : (a.temp === "V" || a.temp === "I") ? a.temp : tPlan;
         return { k: i.k, fk, d: i.d || (p && p.producto) || "", p, st, n: i.n || 0, a: i.a || 0, v30, cob, clase, cat, li, famK, temp, tPlan,
@@ -3143,12 +3143,14 @@
       L.forEach(x => { if (vlG === "art") add(x.fk, x); else if (vlG === "cat") add(x.cat, x); else if (vlG === "fam") add(x.famK, x); else (x.li.length ? x.li : ["Sin línea"]).forEach(l => add(l, x)); });
       return [...m.entries()].map(([k, l]) => {
         const o = agg(l), top = [...l].sort((a, b) => b.st - a.st)[0];
-        let name = k, sub = l.length + " artículos";
+        let name = k, sub = l.length + " artículos", fotos = vlFotos(l);
         if (vlG === "art") { name = top.d; sub = top.k + " · " + top.cat + " · " + TEMP[top.temp]; o.sug = sugArt(top); }
-        else if (vlG === "fam") { name = (fmFam[k] && fmFam[k].n) || (l.length > 1 ? fmNombreSug(k, l.map(x => ({ p: x.p || { producto: x.d }, c: x.k }))) : top.d); sub = l.length + (l.length > 1 ? " artículos · " : " artículo · ") + top.cat; }
-        return { k, name, sub, ...o };
-      }).sort((a, b) => b.val - a.val);
+        else if (vlG === "fam") { name = k === "__sin" ? "Sin asignar" : (fmFam[k] && fmFam[k].n) || top.d; sub = l.length + (l.length > 1 ? " artículos" : " artículo") + (k === "__sin" ? " sin familia (se asigna en Clasificar)" : ""); }
+        return { k, name, sub, fotos, ...o };
+      }).sort((a, b) => (a.k === "__sin") - (b.k === "__sin") || b.val - a.val);
     }
+    const foto = (x, w) => x && x.p && x.p.imagen ? `<img src="${esc(x.p.imagen)}" loading="lazy" style="width:${w}px;height:${Math.round(w * 1.3)}px;object-fit:cover;border-radius:6px;flex:none">` : `<div style="width:${w}px;height:${Math.round(w * 1.3)}px;border-radius:6px;background:#f1f5f9;flex:none"></div>`;
+    const vlFotos = l => [...l].sort((a, b) => b.st - a.st).filter(x => x.p && x.p.imagen).slice(0, 4);
     const chip = (t, c) => `<span style="display:inline-block;font-size:11px;padding:2px 9px;border-radius:40px;color:#fff;background:${c};white-space:nowrap">${t}</span>`;
     const pill = (on, attr, v, t) => `<button data-${attr}="${v}" style="border-radius:40px;padding:5px 14px;font-size:12px;border:1px solid ${AZUL};color:${on ? "#fff" : AZUL};background:${on ? AZUL : "#fff"};margin:0 4px 4px 0">${t}</button>`;
     const mes = o => o.mes === Infinity ? "—" : o.mes > 24 ? "+24" : o.mes.toLocaleString("es-AR", { maximumFractionDigits: 1 });
@@ -3168,7 +3170,7 @@
       vis.forEach(g => {
         const abierto = vlG !== "art" && vlOpen[g.k];
         filas += `<tr data-vlg="${esc(g.k)}" style="border-top:1px solid #eee;cursor:${vlG === "art" ? "default" : "pointer"}">
-          <td style="padding:8px 6px 8px 12px;text-align:left"><div style="font-weight:600">${vlG !== "art" ? (abierto ? "▾ " : "▸ ") : ""}${esc(g.name)}</div><div style="font-size:11px;color:#888">${esc(g.sub)}</div></td>
+          <td style="padding:8px 6px 8px 12px;text-align:left"><div style="display:flex;gap:8px;align-items:center">${vlG === "art" ? foto(g.items[0], 40) : `<div style="display:flex;gap:3px">${g.fotos.map(x => foto(x, 28)).join("")}</div>`}<div><div style="font-weight:600">${vlG !== "art" ? (abierto ? "▾ " : "▸ ") : ""}${esc(g.name)}</div><div style="font-size:11px;color:#888">${esc(g.sub)}</div></div></div></td>
           <td style="padding:8px 6px;text-align:right">${num(g.st)}<div style="font-size:11px;color:#888">N ${num(g.n)} · A ${num(g.a)}</div></td>
           <td style="padding:8px 6px;text-align:right;color:${ROSA};font-weight:600">${plata(g.val)}</td>
           <td style="padding:8px 6px;text-align:right">${num(g.v)}</td>
@@ -3179,7 +3181,7 @@
           const o = agg([x]), s = sugArt(x);
           const selT = x.basico ? `<span style="font-size:11px;color:#888">Todo el año (Básicos)</span>` : `<select data-vltemp="${esc(x.fk)}" style="font-size:11px;border:1px solid #ddd;border-radius:40px;padding:2px 6px"><option value="">${TEMP[x.tPlan]} (Ninox)</option>${["todo", "V", "I"].map(v => `<option value="${v}" ${x.manual === v ? "selected" : ""}>${v === "todo" ? "Todo el año" : TEMP[v]}</option>`).join("")}</select>`;
           filas += `<tr style="background:#fafafa;border-top:1px solid #f1f1f1">
-            <td style="padding:6px 6px 6px 28px;text-align:left"><div>${esc(x.d)}</div><div style="font-size:11px;color:#888">${esc(x.k)} · lista $ ${num(x.lista)}${x.estPrecio ? "*" : ""} · costo $ ${num(x.costo)} · ${selT}</div></td>
+            <td style="padding:6px 6px 6px 28px;text-align:left"><div style="display:flex;gap:8px;align-items:center">${foto(x, 40)}<div><div>${esc(x.d)}</div><div style="font-size:11px;color:#888">${esc(x.k)} · lista $ ${num(x.lista)}${x.estPrecio ? "*" : ""} · costo $ ${num(x.costo)} · ${selT}</div></div></div></td>
             <td style="padding:6px;text-align:right">${num(x.st)}</td><td style="padding:6px;text-align:right">${plata(valor(x))}</td>
             <td style="padding:6px;text-align:right">${num(x.v30)}</td><td style="padding:6px;text-align:right">${mes(o)}</td>
             <td style="padding:6px">${chip(...CL[x.clase])}</td><td style="padding:6px 12px 6px 6px;text-align:right">${chip(...SUG[s])}</td></tr>`;
