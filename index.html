@@ -3089,7 +3089,7 @@
   // Temporada: la de la pestaña de la planilla (Verano/Invierno); "Todo el año" si tiene la línea Básicos o si se marcó
   // a mano en dashboard_familias/art/{código}/temp ("todo" | "V" | "I"). En Ninox la temporada solo define la lista de precios.
   (function () {
-    let vlPrecios = {}, vlAct = null, vlG = "cat", vlF = "todos", vlT = "T", vlV = "co", vlOpen = {}, vlMsg = "";
+    let vlPrecios = {}, vlAct = null, vlG = "cat", vlF = "todos", vlT = "todos", vlV = "co", vlOpen = {}, vlMsg = "";
     const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
     const num = n => Math.round(n || 0).toLocaleString("es-AR");
     const plata = n => { n = Math.round(n || 0); return Math.abs(n) >= 1e6 ? "$ " + (n / 1e6).toLocaleString("es-AR", { maximumFractionDigits: 1 }) + " M" : "$ " + n.toLocaleString("es-AR"); };
