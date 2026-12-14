@@ -3102,7 +3102,7 @@
   // Temporada: la de la pestaña de la planilla (Verano/Invierno); "Todo el año" si tiene la línea Básicos o si se marcó
   // a mano en dashboard_familias/art/{código}/temp ("todo" | "V" | "I"). En Ninox la temporada solo define la lista de precios.
   (function () {
-    let vlColOpen = {}, vlPrecios = {}, vlAct = null, vlG = "cat", vlF = "todos", vlT = "todos", vlV = "co", vlOpen = {}, vlMsg = "";
+    let vlCanal = "todo", vlColOpen = {}, vlPrecios = {}, vlAct = null, vlG = "cat", vlF = "todos", vlT = "todos", vlV = "co", vlOpen = {}, vlMsg = "";
     const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
     const num = n => Math.round(n || 0).toLocaleString("es-AR");
     const plata = n => { n = Math.round(n || 0); return Math.abs(n) >= 1e6 ? "$ " + (n / 1e6).toLocaleString("es-AR", { maximumFractionDigits: 1 }) + " M" : "$ " + n.toLocaleString("es-AR"); };
@@ -3125,16 +3125,24 @@
       return stockActual.items.filter(i => i && ((i.n || 0) + (i.a || 0)) > 0).map(i => {
         const k = nr(i.k), fk = fmK(i.k), p = porCod.get(k) || null, a = fmArt[fk] || {}, st = (i.n || 0) + (i.a || 0);
         const pr = vlPrecios[fk] || {}, lista = pr.l || i.pv || 0, costo = pr.c || i.pc || (i.co && st ? i.co / st : 0);
-        const v30 = (p ? clVend(p, "30dias") : 0) + (loc30.get(k) || 0), v90 = (p ? clVend(p, "60dias") : 0) + (loc90.get(k) || 0);
+        const w30 = p ? clVend(p, "30dias") : 0, l30 = loc30.get(k) || 0, w90 = p ? clVend(p, "60dias") : 0, l90 = loc90.get(k) || 0;
+        const v30 = w30 + l30, v90 = w90 + l90;
         const cob = v30 > 0 ? st / (v30 / 30) : Infinity, clase = v30 > 0 ? (cob > 365 ? "l" : "a") : (v90 > 0 ? "l" : "f");
         const cat = p ? fmCatDe(p) : (a.cat || "Sin publicar");
         const li = p ? fmLineasDe(p, cat) : (a.li ? Object.keys(a.li).filter(x => x !== "_ninguna").map(clUnkey) : []);
         const famAuto = a.f || (p ? fmFamDe(p) : fmK(fmFamCod(i.k))), famK = a.f || fmFam[famAuto] ? famAuto : "__sin";
         const tPlan = /verano/i.test(i.t || "") ? "V" : /invierno/i.test(i.t || "") ? "I" : "?";
         const temp = li.includes("Básicos") || a.temp === "todo" ? "T" : (a.temp === "V" || a.temp === "I") ? a.temp : tPlan;
-        return { k: i.k, fk, vv: i.v || [], d: i.d || (p && p.producto) || "", p, st, n: i.n || 0, a: i.a || 0, v30, cob, clase, cat, li, famK, temp, tPlan,
+        return { w30, l30, w90, l90, k: i.k, fk, vv: i.v || [], d: i.d || (p && p.producto) || "", p, st, n: i.n || 0, a: i.a || 0, v30, cob, clase, cat, li, famK, temp, tPlan,
           manual: a.temp || "", basico: li.includes("Básicos"), lista, costo, estPrecio: !pr.l, liq: !!a.liq, nuevo: !!(p && fmEsNuevo(p)) };
       });
+    }
+    // Canal: Web = stock de fábrica (Nina) y venta web; Local = stock de Avellaneda y venta del local; Todo = los dos.
+    function aplicarCanal(x) {
+      if (vlCanal === "todo") return x;
+      const web = vlCanal === "web", st = web ? x.n : x.a, v30 = web ? x.w30 : x.l30, v90 = web ? x.w90 : x.l90;
+      const cob = v30 > 0 ? st / (v30 / 30) : Infinity, clase = v30 > 0 ? (cob > 365 ? "l" : "a") : (v90 > 0 ? "l" : "f");
+      return { ...x, st, n: web ? x.n : 0, a: web ? 0 : x.a, v30, cob, clase };
     }
     const valor = x => x.st * (vlV === "co" ? x.costo : x.lista);
     function sugArt(x) {
@@ -3204,7 +3212,7 @@
       const cont = document.getElementById("valorContenido"); if (!cont) return;
       const all = datos();
       if (!all) { cont.innerHTML = `<div style="padding:16px;color:#666">Subí la planilla de stock de Ninox (en Foco) para ver el stock valorizado.</div>`; return; }
-      const L = all.filter(x => vlT === "todos" || x.temp === vlT), T = agg(L), gs = grupos(L), cnt = { todos: gs.length };
+      const L = all.map(aplicarCanal).filter(x => x.st > 0 && (vlT === "todos" || x.temp === vlT)), T = agg(L), gs = grupos(L), cnt = { todos: gs.length };
       gs.forEach(g => cnt[g.sug] = (cnt[g.sug] || 0) + 1);
       const sinLista = all.filter(x => x.estPrecio).length;
       const caja = (l, v, c, s) => `<div style="background:#f8fafc;border-radius:12px;padding:10px 12px;flex:1;min-width:140px"><div style="font-size:12px;color:${c};font-weight:600">${l}</div><div style="font-size:20px;font-weight:700;color:${l === "Total" ? ROSA : "#111"}">${plata(v)}</div><div style="font-size:11px;color:#888">${s}</div></div>`;
@@ -3217,7 +3225,7 @@
           <td style="padding:8px 6px 8px 12px;text-align:left"><div style="display:flex;gap:8px;align-items:center">${vlG === "art" ? foto(g.items[0], 40) : `<div style="display:flex;gap:3px">${g.fotos.map(x => foto(x, 28)).join("")}</div>`}<div><div style="font-weight:600">${vlG !== "art" ? (abierto ? "▾ " : "▸ ") : ""}${esc(g.name)}</div><div style="font-size:11px;color:#888">${esc(g.sub)}</div></div></div></td>
           <td style="padding:8px 6px;text-align:right">${num(g.st)}<div style="font-size:11px;color:#888">N ${num(g.n)} · A ${num(g.a)}</div></td>
           <td style="padding:8px 6px;text-align:right;color:${ROSA};font-weight:600">${plata(g.val)}</td>
-          <td style="padding:8px 6px;text-align:right">${num(g.v)}</td>
+          <td style="padding:8px 6px;text-align:right">${num(g.v)}${vlCanal === "todo" ? `<div style="font-size:11px;color:#888">W ${num(g.items.reduce((s, x) => s + x.w30, 0))} · L ${num(g.items.reduce((s, x) => s + x.l30, 0))}</div>` : ""}</td>
           <td style="padding:8px 6px;text-align:right">${mes(g)}</td>
           <td style="padding:8px 6px;min-width:110px">${barra(g)}</td>
           <td style="padding:8px 12px 8px 6px;text-align:right">${chip(...SUG[g.sug])}</td></tr>`;
@@ -3227,7 +3235,7 @@
           filas += `<tr data-vlart="${esc(x.fk)}" style="background:#fafafa;border-top:1px solid #f1f1f1;cursor:pointer">
             <td style="padding:6px 6px 6px 28px;text-align:left"><div style="display:flex;gap:8px;align-items:center">${foto(x, 40)}<div><div>${vlColOpen[x.fk] ? "▾ " : "▸ "}${esc(x.d)}</div><div style="font-size:11px;color:#888">${esc(x.k)} · lista $ ${num(x.lista)}${x.estPrecio ? "*" : ""} · costo $ ${num(x.costo)} · ${selT}</div></div></div></td>
             <td style="padding:6px;text-align:right">${num(x.st)}</td><td style="padding:6px;text-align:right">${plata(valor(x))}</td>
-            <td style="padding:6px;text-align:right">${num(x.v30)}</td><td style="padding:6px;text-align:right">${mes(o)}</td>
+            <td style="padding:6px;text-align:right">${num(x.v30)}${vlCanal === "todo" ? `<div style="font-size:11px;color:#888">W ${num(x.w30)} · L ${num(x.l30)}</div>` : ""}</td><td style="padding:6px;text-align:right">${mes(o)}</td>
             <td style="padding:6px">${chip(...CL[x.clase])}</td><td style="padding:6px 12px 6px 6px;text-align:right">${chip(...SUG[s])}</td></tr>`;
           if (vlColOpen[x.fk]) filas += `<tr style="background:#fff"><td colspan="7" style="padding:4px 12px 10px 76px">${colores(x)}</td></tr>`;
         });
@@ -3236,6 +3244,7 @@
       cont.innerHTML = `
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0">${caja("Total", T.val, "#666", num(T.st) + " u.")}${caja("Activo", T.va, AZUL, "vendió en 30 días o es nuevo")}${caja("Lento", T.vl, OCRE, "vende poco")}${caja("Frenado", T.vf, ROSA, "nada en 90 días")}</div>
         <div style="display:flex;flex-wrap:wrap;align-items:center;font-size:12px;color:#666"><span style="width:90px">Temporada</span>${[["todos", "Todo"], ["V", "Verano"], ["I", "Invierno"], ["T", "Todo el año"]].map(([v, t]) => pill(vlT === v, "vlt", v, t)).join("")}</div>
+        <div style="display:flex;flex-wrap:wrap;align-items:center;font-size:12px;color:#666"><span style="width:90px">Canal</span>${[["todo", "Web + local"], ["web", "Web (stock fábrica)"], ["local", "Local (stock Avellaneda)"]].map(([v, t]) => pill(vlCanal === v, "vlc", v, t)).join("")}</div>
         <div style="display:flex;flex-wrap:wrap;align-items:center;font-size:12px;color:#666"><span style="width:90px">Agrupar por</span>${[["cat", "Categoría"], ["fam", "Familia"], ["lin", "Línea"], ["art", "Artículo"]].map(([v, t]) => pill(vlG === v, "vlg2", v, t)).join("")}</div>
         <div style="display:flex;flex-wrap:wrap;align-items:center;font-size:12px;color:#666"><span style="width:90px">Valorizar a</span>${pill(vlV === "co", "vlv", "co", "Costo")}${pill(vlV === "lo", "vlv", "lo", "Lista local")}</div>
         <div style="display:flex;flex-wrap:wrap;align-items:center;font-size:12px;color:#666;margin-bottom:6px"><span style="width:90px">Ver</span>${fo.map(([v, t]) => pill(vlF === v, "vlf", v, t + " " + (cnt[v] || 0))).join("")}</div>
@@ -3247,6 +3256,7 @@
         <div style="margin-top:10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap"><label style="border:1px solid ${AZUL};color:${AZUL};border-radius:40px;padding:6px 14px;font-size:12px;cursor:pointer">Subir lista de precios de Ninox (Excel)<input type="file" id="vlFile" accept=".xlsx,.xls,.csv" multiple style="display:none"></label><span style="font-size:12px;color:#666">${esc(vlMsg)}</span></div>`;
       cont.querySelectorAll("[data-vlt]").forEach(b => b.onclick = () => { vlT = b.dataset.vlt; vlF = "todos"; vlOpen = {}; render(); });
       cont.querySelectorAll("[data-vlg2]").forEach(b => b.onclick = () => { vlG = b.dataset.vlg2; vlOpen = {}; render(); });
+      cont.querySelectorAll("[data-vlc]").forEach(b => b.onclick = () => { vlCanal = b.dataset.vlc; vlF = "todos"; vlOpen = {}; render(); });
       cont.querySelectorAll("[data-vlv]").forEach(b => b.onclick = () => { vlV = b.dataset.vlv; render(); });
       cont.querySelectorAll("[data-vlf]").forEach(b => b.onclick = () => { vlF = b.dataset.vlf; render(); });
       cont.querySelectorAll("tr[data-vlg]").forEach(t => t.onclick = () => { if (vlG === "art") return; const k = t.dataset.vlg; vlOpen[k] = !vlOpen[k]; render(); });
