@@ -3116,7 +3116,7 @@
         const cob = v30 > 0 ? st / (v30 / 30) : Infinity, clase = v30 > 0 ? (cob > 365 ? "l" : "a") : (v90 > 0 ? "l" : "f");
         const cat = p ? fmCatDe(p) : (a.cat || "Sin publicar");
         const li = p ? fmLineasDe(p, cat) : (a.li ? Object.keys(a.li).filter(x => x !== "_ninguna").map(clUnkey) : []);
-        const famK = a.f || "__sin";
+        const famAuto = a.f || (p ? fmFamDe(p) : fmK(fmFamCod(i.k))), famK = a.f || fmFam[famAuto] ? famAuto : "__sin";
         const tPlan = /verano/i.test(i.t || "") ? "V" : /invierno/i.test(i.t || "") ? "I" : "?";
         const temp = li.includes("Básicos") || a.temp === "todo" ? "T" : (a.temp === "V" || a.temp === "I") ? a.temp : tPlan;
         return { k: i.k, fk, d: i.d || (p && p.producto) || "", p, st, n: i.n || 0, a: i.a || 0, v30, cob, clase, cat, li, famK, temp, tPlan,
