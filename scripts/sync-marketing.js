@@ -404,7 +404,7 @@ async function syncInstagram() {
 async function tnFetch(path, params = {}) {
   const url = new URL(`${TN_BASE_URL}${path}`);
   Object.entries(params).forEach(([k, v]) => { if (v != null) url.searchParams.set(k, v); });
-  for (let intento = 1; intento <= 3; intento++) {
+  for (let intento = 1; intento <= 5; intento++) {
     const res = await fetch(url.toString(), {
       headers: {
         Authentication: `bearer ${TN_ACCESS_TOKEN}`,
@@ -413,7 +413,8 @@ async function tnFetch(path, params = {}) {
       },
     });
     if (res.status === 404) return []; // Tienda Nube devuelve 404 cuando se pasa de la última página
-    if (res.status === 429 && intento < 3) { await new Promise((r) => setTimeout(r, 5000 * intento)); continue; }
+    // 429 = muchos pedidos juntos · 5xx = error interno de Tienda Nube (suele pasar solo): esperar y reintentar
+    if ((res.status === 429 || res.status >= 500) && intento < 5) { await new Promise((r) => setTimeout(r, 5000 * intento)); continue; }
     if (!res.ok) throw new Error(`Tienda Nube API ${res.status} en ${path}: ${await res.text()}`);
     return res.json();
   }
