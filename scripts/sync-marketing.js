@@ -719,7 +719,8 @@ function calcularPlataMes(pedidos, desdeDia) {
     const mes = fechaAR(o.created_at).slice(0, 7);
     if (mes <= primerMes) return;
     const m = meses[mes] || (meses[mes] = { ventas: 0, subtotal: 0, descuentos: 0, prendas: 0, envioCobrado: 0, envioCosto: 0, total: 0, conEnvioPago: 0 });
-    const cobrado = num(o.shipping_cost_customer);
+    // La API trae shipping_cost_customer en 0: el envío sale de total − (subtotal − descuento).
+    const cobrado = Math.max(0, num(o.shipping_cost_customer) || num(o.total) - (num(o.subtotal) - num(o.discount)));
     m.ventas += 1;
     m.subtotal += num(o.subtotal);
     m.descuentos += num(o.discount);
