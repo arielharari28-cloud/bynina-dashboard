@@ -60,7 +60,7 @@ function armarLocal(cargas) {
   }));
 }
 
-function armarResumen(dash, productos, local, stockLocal) {
+function armarResumen(dash, productos, local, stockLocal, plataMes) {
   const k = dash.kpisPorPeriodo || {};
   const hoy = k.hoy || {}, ayer = k.ayer || {}, s7 = k["7dias"] || {}, s30 = k["30dias"] || {};
   const L = [];
@@ -85,6 +85,17 @@ function armarResumen(dash, productos, local, stockLocal) {
   const semPas = new Date(new Date(hoyKey + "T12:00:00Z").getTime() - 7 * 86400000).toISOString().slice(0, 10);
   if (pd[semPas]) L.push(`- Mismo día de la semana pasada (${semPas.split("-").reverse().slice(0, 2).join("/")}), día completo: ${fmtNum(pd[semPas].unidades)} u · ${fmtMoney(pd[semPas].facturacion)}`);
   L.push("");
+
+  const meses = Object.keys(plataMes || {}).sort().reverse().slice(0, 13);
+  if (meses.length) {
+    L.push("## Web por mes: prendas y envío por separado (se actualiza una vez por día)");
+    L.push("Facturación de Tienda Nube = prendas (ya con descuentos) + envío que paga la clienta.");
+    meses.forEach((m) => {
+      const x = plataMes[m];
+      L.push(`- ${m}: ${fmtNum(x.ventas)} ventas · prendas ${fmtMoney(x.prendas)} · descuentos ${fmtMoney(x.descuentos)} · envío cobrado ${fmtMoney(x.envioCobrado)} (${fmtNum(x.conEnvioPago)} ventas) · costo de envío ${fmtMoney(x.envioCosto)} · total ${fmtMoney(x.total)}`);
+    });
+    L.push("");
+  }
 
   L.push("## Más vendidos web — últimos 7 días");
   productos.filter((p) => p.u7 > 0).sort((a, b) => b.u7 - a.u7).slice(0, 15)
@@ -150,8 +161,8 @@ async function subir(nombre, contenido) {
 async function main() {
   if (!TOKEN) { console.log("Falta DATOS_TOKEN: no se arma el resumen."); return; }
   const db = initFirebase();
-  const [dash, cargas, stockLocal] = await Promise.all(
-    ["dashboard", "dashboard_local_cargas", "dashboard_stock/actual"].map((p) => db.ref(p).once("value").then((s) => s.val()))
+  const [dash, cargas, stockLocal, plataMes] = await Promise.all(
+    ["dashboard", "dashboard_local_cargas", "dashboard_stock/actual", "dashboard_marketing/plataMes"].map((p) => db.ref(p).once("value").then((s) => s.val()))
   );
   await admin.app().delete();
   if (!dash) throw new Error("No hay datos en dashboard.");
@@ -159,7 +170,7 @@ async function main() {
   const productos = armarProductos(dash);
   const local = armarLocal(cargas);
   const archivos = {
-    "resumen.md": armarResumen(dash, productos, local, stockLocal),
+    "resumen.md": armarResumen(dash, productos, local, stockLocal, plataMes),
     "productos.json": JSON.stringify({ actualizado: dash.actualizado, productos }),
     "local.json": JSON.stringify({ cargas: local }),
     "stock-local.json": JSON.stringify(stockLocal ? { fecha: stockLocal.fecha, n: stockLocal.n, a: stockLocal.a, items: (stockLocal.items || []).filter(Boolean).map((i) => ({ k: i.k, d: i.d, n: i.n || 0, a: i.a || 0, v: i.v || undefined })) } : {}),

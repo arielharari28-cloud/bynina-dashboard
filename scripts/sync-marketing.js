@@ -707,6 +707,33 @@ function calcularTienda(pedidos, productos, desdeDia) {
   return { porDia, porDiaCategoria };
 }
 
+// Plata de la web por mes (solo totales, sin datos de clientas). Sirve para separar la venta de prendas del
+// envío que paga la clienta: la "Facturación" de Tienda Nube suma las dos cosas y Ninox factura solo prendas.
+//   prendas = subtotal − descuentos · envioCobrado = lo que pagó la clienta · envioCosto = lo que sale el envío
+// El primer mes del rango se descarta porque viene incompleto.
+function calcularPlataMes(pedidos, desdeDia) {
+  const primerMes = String(desdeDia || "").slice(0, 7);
+  const meses = {};
+  pedidos.forEach((o) => {
+    const mes = fechaAR(o.created_at).slice(0, 7);
+    if (mes <= primerMes) return;
+    const m = meses[mes] || (meses[mes] = { ventas: 0, subtotal: 0, descuentos: 0, prendas: 0, envioCobrado: 0, envioCosto: 0, total: 0, conEnvioPago: 0 });
+    const cobrado = num(o.shipping_cost_customer);
+    m.ventas += 1;
+    m.subtotal += num(o.subtotal);
+    m.descuentos += num(o.discount);
+    m.envioCobrado += cobrado;
+    m.envioCosto += num(o.shipping_cost_owner);
+    m.total += num(o.total);
+    if (cobrado > 0) m.conEnvioPago += 1;
+  });
+  Object.values(meses).forEach((m) => {
+    m.prendas = m.subtotal - m.descuentos;
+    Object.keys(m).forEach((k) => { m[k] = Math.round(m[k]); });
+  });
+  return meses;
+}
+
 async function syncTienda() {
   const hoy = hoyAR();
   const desde = new Date(Date.now() - DIAS_CLIENTAS * DIA).toISOString();
@@ -718,6 +745,7 @@ async function syncTienda() {
     clientas: calcularClientas(pedidos, hoy),
     perfil: calcularPerfil(pedidos, productos, hoy),
     tienda: calcularTienda(pedidos, productos, sumarDias(hoy, -DIAS_META)),
+    plataMes: calcularPlataMes(pedidos, fechaAR(desde)),
   };
 }
 
@@ -749,6 +777,8 @@ async function main() {
       if (nombre === "tiendaNube") {
         await db.ref("dashboard_marketing/tienda").set(r.tienda);
         await db.ref("dashboard_marketing/perfil").set(r.perfil);
+        // update (no set): los meses viejos que ya no entran en el rango quedan guardados
+        if (Object.keys(r.plataMes).length) await db.ref("dashboard_marketing/plataMes").update(r.plataMes);
       }
       errores[nombre] = null;
       console.log(`${nombre}: guardado`);
@@ -767,4 +797,4 @@ if (require.main === module) {
   main().then(() => process.exit(0)).catch((err) => { console.error("Error en sync-marketing.js:", err.message); process.exit(1); });
 }
 
-module.exports = { syncMeta, syncInstagram, clasificarAnuncio, calcularClientas, calcularPerfil, talleDe, zonaDe, calcularTienda, valorAccion, valorInsight, fechaAR, sumarDias };
+module.exports = { syncMeta, syncInstagram, clasificarAnuncio, calcularClientas, calcularPerfil, talleDe, zonaDe, calcularTienda, calcularPlataMes, valorAccion, valorInsight, fechaAR, sumarDias };
