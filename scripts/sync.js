@@ -16,6 +16,7 @@
  */
 
 const admin = require("firebase-admin");
+const { guardarFotosWeb } = require("./fotos-web");
 
 const TN_API_VERSION = "2025-03";
 const TN_STORE_ID = process.env.TN_STORE_ID;
@@ -580,6 +581,17 @@ async function main() {
   // Ventas por día y producto en un nodo aparte, para no hacer más pesada la carga del dashboard.
   await db.ref("dashboard_dias_producto").set(porDiaProducto);
   console.log("Listo. Dashboard actualizado.");
+
+  // Foto de cada color para la pestaña Web de la app de fábrica. Va después y aparte:
+  // si falla, el Dashboard ya quedó actualizado y el sync no se corta.
+  try {
+    await Promise.race([
+      guardarFotosWeb(db, products),
+      new Promise((_, no) => setTimeout(() => no(new Error("tardó más de 60 s")), 60000)),
+    ]);
+  } catch (err) {
+    console.error("Fotos web: no se pudo guardar (el Dashboard sí se actualizó):", err.message);
+  }
 
   // Firebase Admin (Realtime Database) mantiene una conexión abierta; sin
   // este cierre explícito el proceso de Node nunca termina solo y el job
