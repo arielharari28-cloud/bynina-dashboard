@@ -35,3 +35,12 @@ jobs:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
           DATOS_TOKEN: ${{ secrets.DATOS_TOKEN }}
         run: node scripts/resumen-datos.js
+
+      - name: Historial permanente de ventas web (repo privado bynina-datos)
+        continue-on-error: true
+        timeout-minutes: 25
+        env:
+          TN_STORE_ID: ${{ secrets.TN_STORE_ID }}
+          TN_ACCESS_TOKEN: ${{ secrets.TN_ACCESS_TOKEN }}
+          DATOS_TOKEN: ${{ secrets.DATOS_TOKEN }}
+        run: node scripts/historial-ventas.js
