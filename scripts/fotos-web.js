@@ -4,7 +4,9 @@
  * Lo llama sync.js con los productos que ya bajó: no hace pedidos extra a Tienda Nube.
  * Escribe SOLO en "web_fotos/tienda" (las marcas de Noe viven aparte, en "web_fotos/marcas").
  *
- * Un color tiene foto propia si su imagen no la usa ningún otro color del mismo producto.
+ * Sin foto asignada, la API manda image_id vacío y la tienda muestra la primera foto del producto.
+ * Un color tiene foto propia si la tiene asignada y ningún otro color tiene asignada la misma,
+ * o si muestra la primera foto y es el único que la usa.
  */
 const RUTA = "web_fotos/tienda";
 const txt = (v) => (v && typeof v === "object" ? v.es || Object.values(v)[0] : v) || null;
@@ -35,10 +37,15 @@ function armarFotosWeb(products, previo = {}, hoy = new Date().toISOString().sli
     const lista = [...cols.values()].map((o) => {
       const propia = masUsado(o.ids);
       if (!propia) sinAsignar++;
-      return { c: o.c, s: o.s, f: propia || primera };
+      return { c: o.c, s: o.s, a: !!propia, f: propia || primera };
     });
     const usos = new Map();
-    lista.forEach((o) => o.f && usos.set(o.f, (usos.get(o.f) || 0) + 1));
+    const asignados = new Map();
+    lista.forEach((o) => {
+      if (!o.f) return;
+      usos.set(o.f, (usos.get(o.f) || 0) + 1);
+      if (o.a) asignados.set(o.f, (asignados.get(o.f) || 0) + 1);
+    });
     const sku = (p.variants || []).map((v) => v.sku).find(Boolean) || "";
     items.push({
       id: p.id,
@@ -46,10 +53,11 @@ function armarFotosWeb(products, previo = {}, hoy = new Date().toISOString().sli
       name: txt(p.name) || "",
       pub: p.published !== false,
       cols: lista.map((o) => {
-        const falta = !o.f || usos.get(o.f) > 1;
+        const falta = !o.f || (o.a ? asignados.get(o.f) > 1 : usos.get(o.f) > 1);
         return {
           c: o.c,
           s: o.s,
+          a: o.a,
           f: o.f || null,
           u: (o.f && srcs.get(o.f)) || null,
           falta,
